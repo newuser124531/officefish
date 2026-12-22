@@ -1,11 +1,12 @@
 # Development
 
 OfficeFish targets the Sailfish OS 5.2.0.15 ARM64 SDK and Qt 5.6.3. The
-Sailfish Docker image must already be installed on the Mac. The build uses
-the local image ID for
-`ghcr.io/sailfishos-open/docker-sailfishos-builder-aarch64:5.2.0.15` and installs build dependencies from the SDK’s configured
-repositories in a disposable container. The initial build downloads the pinned
-dependencies listed in [UPSTREAM.md](UPSTREAM.md).
+Sailfish Docker image must already be available locally. The build defaults to
+the saved SDK image ID. Set `OFFICEFISH_SDK_IMAGE` to an installed image name
+or ID to select it explicitly. The SDK image used for this release is
+`ghcr.io/sailfishos-open/docker-sailfishos-builder-aarch64:5.2.0.15`.
+Build dependencies come from the SDK’s configured repositories, and the first
+build downloads the pinned inputs listed in [UPSTREAM.md](UPSTREAM.md).
 
 ## Build and install
 
@@ -82,17 +83,17 @@ file paths or other private details before sharing it.
 ssh "$JOLLA_SSH_TARGET" 'journalctl --user -b --no-pager | grep -Ei "harbour-officefish|officefish" | tail -80'
 ```
 
-## Publish to the private test repository
+## Maintainer releases
 
 With GitHub CLI signed in as the repository owner, run the following command
-to build, push the exact RPM source to the default branch and publish a
-private prerelease with the RPM, source archive and SHA-256 checksums. Enable
-prereleases for OfficeFish in Harpoon and refresh its release list. The script
-checks repository visibility and tags the source commit it publishes.
+to build and publish a prerelease to the private `officefish-dev` repository.
+The script checks its visibility and tags the matching source commit.
 
 ```sh
 bash scripts/release-on-mac.sh
 ```
 
-For a source-only update, use `bash scripts/publish-private.sh`. Update
-`Version` in the RPM spec for each new application release.
+For a source-only update to the development repository, use
+`bash scripts/publish-private.sh`. The public `officefish` repository
+carries stable releases. Publish the exact RPM source archive and checksums
+alongside its RPM. Update `Version` in the RPM spec for each release.

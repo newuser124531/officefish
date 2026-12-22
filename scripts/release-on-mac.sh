@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
-repo=newuser124531/officefish
+repo=newuser124531/officefish-dev
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -32,7 +32,8 @@ fi
 
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<EOF
-Private test release. Excludes ASC.ttf and ships expanded licence notices and credits.
+Private test release. Removes the 2 MiB limit on UTF-8 source files and the
+two-digit table dimension limit. Queues all external file-open requests.
 
 The attached \`$source_archive\` contains the exact OfficeFish source and build scripts
 used for this RPM. [Upstream sources and licences](https://github.com/$repo/blob/$commit/UPSTREAM.md)

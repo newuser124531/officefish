@@ -5,7 +5,6 @@
 #include <QVariantList>
 
 struct SourceFile {
-    static constexpr int MaxBytes = 2 * 1024 * 1024;
     QByteArray originalBytes;
     QByteArray newline = "\n";
     QString savedText;

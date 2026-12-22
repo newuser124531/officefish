@@ -197,19 +197,19 @@ QString markdownPreview(const QString &markdown)
 
 bool SourceFile::load(const QByteArray &bytes)
 {
-    if (bytes.size() > MaxBytes || bytes.contains('\0'))
+    if (bytes.contains('\0'))
         return false;
     originalBytes = bytes;
     bom = bytes.startsWith(Utf8Bom);
-    const QByteArray utf8 = bom ? bytes.mid(Utf8Bom.size()) : bytes;
+    const int offset = bom ? Utf8Bom.size() : 0;
     QTextCodec::ConverterState state;
-    text = QTextCodec::codecForName("UTF-8")->toUnicode(utf8.constData(), utf8.size(), &state);
+    text = QTextCodec::codecForName("UTF-8")->toUnicode(bytes.constData() + offset, bytes.size() - offset, &state);
     if (state.invalidChars || state.remainingChars)
         return false;
 
-    const int crlf = utf8.count("\r\n");
-    const int lf = utf8.count('\n') - crlf;
-    const int cr = utf8.count('\r') - crlf;
+    const int crlf = bytes.count("\r\n");
+    const int lf = bytes.count('\n') - crlf;
+    const int cr = bytes.count('\r') - crlf;
     if (crlf > 0 && crlf >= lf && crlf >= cr)
         newline = "\r\n";
     else if (cr > lf)
@@ -239,8 +239,7 @@ void SourceFile::analyse(const QString &format)
     } else if (format == "tex") {
         texIssues(issues, text.split('\n'));
     } else {
-        const auto lines = text.split('\n');
-        markdownIssues(issues, lines);
+        markdownIssues(issues, text.split('\n'));
         preview = markdownPreview(text);
     }
     std::stable_sort(issues.begin(), issues.end(), [](const QVariant &left, const QVariant &right) {

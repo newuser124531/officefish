@@ -13,10 +13,8 @@ ApplicationWindow {
     property var externalFiles: []
 
     function requestDocument(path) {
-        if (externalFiles.length < 20) {
-            externalFiles.push(path)
-            openRequest.restart()
-        }
+        externalFiles.push(path)
+        openRequest.restart()
     }
 
     function closeEditor(item) {

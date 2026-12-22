@@ -7,10 +7,11 @@ or server.
 
 ## Install
 
-Install the ARM64 RPM from the repository’s GitHub Releases. Harpoon can
-install updates when it has access to the release. The current build target
-is Sailfish OS 5.2 on ARM64. See [DEVELOPMENT.md](DEVELOPMENT.md) for building
-and installing from source.
+Download the ARM64 RPM, matching source archive and SHA-256 checksums
+from [GitHub Releases](https://github.com/newuser124531/officefish/releases).
+For Harpoon, add the OfficeFish GitHub repository as an app source. The build
+targets Sailfish OS 5.2 on ARM64. See [DEVELOPMENT.md](DEVELOPMENT.md) for
+building and installing from source.
 
 ## Open and edit
 
@@ -44,7 +45,7 @@ as finding text, inserting content and managing sheets. Swipe down from
 the panel heading to close it. For PDFs, use **Place note** or
 **Note on selection**. Tap a note or open **PDF notes** to edit it.
 
-Source files accept up to 2 MiB of UTF-8 text. Diagnostics flag Python
+The source editor accepts UTF-8 text. Diagnostics flag Python
 syntax errors, unbalanced LaTeX delimiters and environments, and unclosed
 Markdown fences. Tap a diagnostic to jump to its line. Markdown preview
 renders locally and represents images by their alternative text.

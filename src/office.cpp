@@ -1,7 +1,6 @@
 #include "office.h"
 #include "documentworker.h"
 #include "localfile.h"
-#include "sourcefile.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -302,8 +301,8 @@ bool Office::syncSourceDraft(const QVariant &draft)
     if (document_.value("kind") != "source" || !draft.isValid())
         return true;
     const QString text = draft.toString();
-    if (text.toUtf8().size() > SourceFile::MaxBytes || text.contains(QChar(0))) {
-        emit notice(QStringLiteral("Source files can contain up to 2 MiB of UTF-8 text."), true);
+    if (text.contains(QChar(0))) {
+        emit notice(QStringLiteral("Source text cannot contain NUL characters."), true);
         return false;
     }
     input(QStringLiteral("sourceText"), {text});

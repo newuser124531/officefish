@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
-repo=newuser124531/officefish
+repo=newuser124531/officefish-dev
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
 

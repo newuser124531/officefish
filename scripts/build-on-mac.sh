@@ -2,13 +2,13 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
-image='sha256:3238a8434d0c678a3865ea38f2e55c78cca1d86e8deb9a07c0603cb314787008'
+image=${OFFICEFISH_SDK_IMAGE:-sha256:3238a8434d0c678a3865ea38f2e55c78cca1d86e8deb9a07c0603cb314787008}
 container_project="/work/OfficeFish-$version"
 mounts=(--mount "type=bind,src=$project,dst=$container_project")
 
 mkdir -p "$project/out" "$project/.build"
 if [[ ! -d "$project/.build/vendor" ]]; then
-    for prior_version in 0.2.0 0.1.9 0.1.8 0.1.7 0.1.6 0.1.5 0.1.4 0.1.3 0.1.2 0.1.1 0.1.0; do
+    for prior_version in 0.2.1 0.2.0 0.1.9 0.1.8 0.1.7 0.1.6 0.1.5 0.1.4 0.1.3 0.1.2 0.1.1 0.1.0; do
         previous_cache="$HOME/Developer/OfficeFish-$prior_version/.build"
         if [[ -d "$previous_cache/vendor" ]]; then
             mounts+=(--mount "type=bind,src=$previous_cache,dst=$container_project/.build")

@@ -30,8 +30,11 @@ Item {
         id: tableDialog
         Dialog {
             allowedOrientations: Orientation.All
-            readonly property var dimensions: /^[1-9][0-9]?$/
-            canAccept: !office.busy && dimensions.test(columns.text) && dimensions.test(rows.text)
+            // Pass only positive integers that JavaScript can represent exactly.
+            function validDimension(text) {
+                return /^[1-9][0-9]*$/.test(text) && Number(text) <= 9007199254740991
+            }
+            canAccept: !office.busy && validDimension(columns.text) && validDimension(rows.text)
             onAccepted: tools.edit("insertTable", [Number(columns.text), Number(rows.text)])
             Column {
                 width: parent.width

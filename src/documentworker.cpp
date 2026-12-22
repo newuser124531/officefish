@@ -6,7 +6,6 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QSet>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -23,6 +22,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <limits>
 #include <fcntl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -242,10 +242,19 @@ void DocumentWorker::open(const QString &path)
             fail(QStringLiteral("The selected source file cannot be read."));
             return;
         }
-        const QByteArray bytes = input.read(SourceFile::MaxBytes + 1);
+        // Qt 5 uses int lengths for byte arrays and text decoding.
+        if (input.size() >= std::numeric_limits<int>::max()) {
+            fail(QStringLiteral("This source file exceeds Qt 5's text buffer capacity."));
+            return;
+        }
+        const QByteArray bytes = input.readAll();
+        if (input.error() != QFile::NoError || !input.atEnd()) {
+            fail(QStringLiteral("Could not read the entire source file."));
+            return;
+        }
         auto source = std::make_unique<SourceFile>();
-        if (input.error() != QFile::NoError || !source->load(bytes)) {
-            fail(QStringLiteral("Choose a UTF-8 source file no larger than 2 MiB."));
+        if (!source->load(bytes)) {
+            fail(QStringLiteral("Choose a valid UTF-8 source file without NUL characters."));
             return;
         }
         source->analyse(format);
@@ -480,8 +489,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
     }
     if (session_->source && command == "sourceText" && args.size() == 1) {
         const QString text = args.first().toString();
-        if (text.toUtf8().size() > SourceFile::MaxBytes || text.contains(QChar(0))) {
-            fail(QStringLiteral("Source files can contain up to 2 MiB of UTF-8 text."));
+        if (text.contains(QChar(0))) {
+            fail(QStringLiteral("Source text cannot contain NUL characters."));
             return;
         }
         if (session_->source->text != text) {
@@ -679,12 +688,11 @@ void DocumentWorker::save(const QString &destination, bool copy)
     const QString engineOutput = format == "xls" ? stagedFiles.filePath("intermediate.xlsx") : output;
     const bool wasModified = session_->state.value("modified").toBool();
     QString error;
+    QByteArray sourceBytes;
     if (session_->source) {
         QFile stream(output);
-        const QByteArray bytes = session_->source->bytes();
-        if (bytes.size() > SourceFile::MaxBytes)
-            error = QStringLiteral("Source files can contain up to 2 MiB of UTF-8 text.");
-        else if (!stream.open(QIODevice::WriteOnly) || stream.write(bytes) != bytes.size() || !stream.flush())
+        sourceBytes = session_->source->bytes();
+        if (!stream.open(QIODevice::WriteOnly) || stream.write(sourceBytes) != sourceBytes.size() || !stream.flush())
             error = QStringLiteral("Could not prepare the source file for saving.");
     } else {
         const int result = session_->engine->Save(engineOutput.toStdWString(), engineFormat.toStdWString());
@@ -696,7 +704,7 @@ void DocumentWorker::save(const QString &destination, bool copy)
         if (copy) {
             writeNewFile(output, target, &error);
         } else if (replaceOriginal(output, target, session_->original, &error) && session_->source) {
-            session_->source->originalBytes = session_->source->bytes();
+            session_->source->originalBytes = std::move(sourceBytes);
             session_->source->savedText = session_->source->text;
         }
     }
