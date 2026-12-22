@@ -16,7 +16,7 @@ for module in "${qt_modules[@]}"; do
 done
 zypper --non-interactive install --no-recommends \
     gcc-c++ cmake ninja make rpm-build git ca-certificates curl tar gzip xz unzip \
-    pkgconfig binutils libatomic "${qt_packages[@]}"
+    pkgconfig binutils libatomic zlib-devel "${qt_packages[@]}"
 pkg-config --exists --print-errors "${qt_modules[@]}"
 if [[ ${OFFICEFISH_DEBUG_SMOKE:-0} == 1 ]]; then
     zypper --non-interactive install --no-recommends gdb
@@ -156,7 +156,7 @@ mkdir -p "$installed_runtime"/{empty,fonts,bundled-fonts,sdkjs}
 cp -a "$cache/core/bin/"*.so* "$cache/core/bin/cmap.bin" "$cache/core/bin/x2t" "$installed_runtime/"
 tar -C "$cache/core-fonts" --exclude=.git --exclude=.github --exclude=ASC.ttf -cf - . |
     tar -x -C "$installed_runtime/bundled-fonts"
-install -m 0644 "$cache/document-templates/new/en-US/new.docx" "$installed_runtime/empty/new.docx"
+install -m 0644 "$project/packaging/templates/blank.docx" "$installed_runtime/empty/new.docx"
 deployment="$cache/sdk-out/sdkjs"
 for editor in word cell slide; do
     mkdir -p "$installed_runtime/sdkjs/$editor"
@@ -205,19 +205,37 @@ cp "$project/LICENSE" "$project/UPSTREAM.md" "$licence_stage/"
     cd "$installed_runtime"
     find . \( -type f -o -type l \) -print | LC_ALL=C sort
 ) > "$licence_stage/engine-runtime-files.txt"
+# Keep the verified dependency checkout untouched by the local engine patch.
+engine_source="$rpm_top/editors-engine"
+mkdir -p "$engine_source"
+tar -C "$cache/editors-engine" --exclude=.git -cf - . | tar -C "$engine_source" -xf -
+git -C "$engine_source" apply "$project/packaging/patches/protected-documents.patch"
 cp "$project/packaging/harbour-officefish.spec" "$rpm_top/SPECS/"
 # Use the same source layout for a release ZIP or a Git checkout.
 tar -czf "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" -C "$project" \
-    --mtime=@946684800 --owner=0 --group=0 --numeric-owner --exclude=.DS_Store --exclude=.git \
+    --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner --exclude=.DS_Store --exclude=.git \
     --transform="flags=rh;s,^,OfficeFish-$version/," "${source_paths[@]}"
-rpmbuild -bb --target=aarch64 \
-    --define "_topdir $rpm_top" \
-    --define "_buildhost officefish-build" \
-    --define "_officefish_licences $licence_stage" \
-    --define "_officefish_vendor $cache" \
-    --define "_officefish_runtime $installed_runtime" \
-    --define "_officefish_node $node_dir/bin/node" \
-    "$rpm_top/SPECS/harbour-officefish.spec"
+OFFICEFISH_FIDELITY_OUTPUT="$project/out/office-fidelity-$version-$release.tar.gz" \
+    rpmbuild -bb --target=aarch64 \
+        --define "_topdir $rpm_top" \
+        --define "_buildhost officefish-build" \
+        --define "_officefish_licences $licence_stage" \
+        --define "_officefish_vendor $cache" \
+        --define "_officefish_runtime $installed_runtime" \
+        --define "_officefish_engine_source $engine_source" \
+        --define "_officefish_node $node_dir/bin/node" \
+        "$rpm_top/SPECS/harbour-officefish.spec"
+# Validate the actual build outputs before publishing them from the host.
+package="$rpm_top/RPMS/aarch64/$rpm"
+archive="$rpm_top/SOURCES/OfficeFish-$version.tar.gz"
+tar -tzf "$archive" > "$rpm_top/source-files.txt"
+rpm -qpl "$package" > "$rpm_top/payload-files.txt"
+rpm -qp --qf '%{NAME}\n%{VERSION}\n%{RELEASE}\n%{ARCH}\n%{BUILDHOST}\n%{URL}\n' \
+    "$package" > "$rpm_top/rpm-header.txt"
+"$node_dir/bin/node" "$project/scripts/check-release.cjs" "$project" \
+    "$rpm_top/source-files.txt" "$rpm_top/payload-files.txt" "$rpm_top/rpm-header.txt" \
+    "$version" "$release" | tee "$project/out/release-scan.txt"
+
 install -m 0644 "$rpm_top/RPMS/aarch64/$rpm" \
     "$project/out/$rpm"
 install -m 0644 "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" "$project/out/$source_archive"

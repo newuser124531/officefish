@@ -34,7 +34,7 @@ protected:
                 const auto &style = value.startsWith('%') ? comment_ : value.startsWith('\\') ? keyword_ : number_;
                 setFormat(token.capturedStart(), token.capturedLength(), style);
             }
-        } else {
+        } else if (format_ == "md") {
             static const QRegularExpression fence(QStringLiteral(R"(^ {0,3}(`{3,}|~{3,})(.*)$)"));
             static const QRegularExpression heading(QStringLiteral(R"(^\s{0,3}#{1,6}(?:\s|$).*)"));
             static const QRegularExpression inlineCode(QStringLiteral(R"(`+[^`]+`+)"));
@@ -58,10 +58,33 @@ protected:
                     setFormat(span.capturedStart(), span.capturedLength(), string_);
                 }
             }
+        } else if (format_ == "js" || format_ == "ts" || format_ == "json" || format_ == "yaml"
+                 || format_ == "toml" || format_ == "css" || format_ == "xml" || format_ == "html" || format_ == "ini"
+                 || format_ == "jsonc" || format_ == "tsx" || format_ == "env" || format_ == "properties") {
+            highlightStructured(line);
         }
     }
 
 private:
+    void highlightStructured(const QString &line)
+    {
+        static const QRegularExpression code(QStringLiteral(
+            R"CODE((//.*$|/\*.*?\*/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b(?:const|let|var|function|return|class|async|await|import|export|if|else|throw|new|true|false|null|undefined|type|interface|extends|implements)\b)|(\b[0-9][\w.]*))CODE"));
+        static const QRegularExpression data(QStringLiteral(
+            R"DATA((#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|([\w.-]+(?=\s*[:=]))|(\b[0-9][\w.]*))DATA"));
+        static const QRegularExpression markup(QStringLiteral(
+            R"XML((<!--.*?-->)|("[^"]*"|'[^']*')|(</?[\w:-]+|/?>)|(&[\w#]+;))XML"));
+        const bool tags = format_ == "xml" || format_ == "html";
+        const bool configuration = format_ == "yaml" || format_ == "toml" || format_ == "ini" || format_ == "env" || format_ == "properties";
+        auto tokens = (tags ? markup : configuration ? data : code).globalMatch(line);
+        while (tokens.hasNext()) {
+            const auto token = tokens.next();
+            const auto &style = token.capturedLength(1) > 0 ? comment_
+                : token.capturedLength(2) > 0 ? string_ : token.capturedLength(3) > 0 ? keyword_ : number_;
+            setFormat(token.capturedStart(), token.capturedLength(), style);
+        }
+    }
+
     void highlightPython(const QString &line)
     {
         static const QRegularExpression token(QStringLiteral(

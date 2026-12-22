@@ -169,3 +169,111 @@ assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
 assert.ok(!pdf.equals(readFileSync('source.pdf')), 'saved.pdf lacks the annotation update');
 console.log('OfficeFish engine round trips passed.');
 JS
+
+# Presentation view and PDF export use the same pinned engine as the app.
+cp "$fixtures/slide-deck.pptx" slide-deck.pptx
+cp "$fixtures/slide-deck.odp" slide-deck.odp
+cp "$fixtures/slide-deck.ppt" slide-deck.ppt
+cat > slides.js <<'JS'
+(function () {
+    const slides = JSON.parse(eoEngine.getSlides());
+    if (slides.length < 2)
+        throw new Error("The presentation must open with multiple slides.");
+    return "Slide metadata read";
+})();
+JS
+check slide-deck.pptx slides.js slides-pptx.pdf | tee slide-pptx.log
+grep -Fq 'Slide metadata read' slide-pptx.log
+check slide-deck.odp slides.js slides-odp.pdf | tee slide-odp.log
+grep -Fq 'Slide metadata read' slide-odp.log
+check slide-deck.ppt slides.js slides-ppt.pdf | tee slide-ppt.log
+grep -Fq 'Slide metadata read' slide-ppt.log
+
+# Check missing, invalid and correct passwords on representative formats.
+password=officefish-fixture
+cp "$fixtures/protected.pdf" locked.pdf
+EO_SAVE_PASSWORD=$password check source.docx word.js locked.docx
+EO_SAVE_PASSWORD=$password check source.xlsx sheet.js locked.xlsx
+EO_SAVE_PASSWORD=$password check slide-deck.pptx slides.js locked.pptx
+for format in docx xlsx pptx pdf; do
+    printf '\nChecking %s with missing, wrong and correct passwords.\n' "$format"
+    sha256sum "locked.$format" > "password-$format.sha256"
+    for attempt in missing wrong; do
+        supplied=
+        [[ $attempt != wrong ]] || supplied=wrong-fixture-password
+        if EO_PASSWORD=$supplied "$render" "$runtime" "$PWD/locked.$format" \
+                "$PWD/password-$format-$attempt" 0.6 > "password-$format-$attempt.log" 2>&1; then
+            printf '%s unexpectedly opened with a %s password\n' "$format" "$attempt" >&2
+            exit 1
+        fi
+        if ! grep -Fq 'needs a password' "password-$format-$attempt.log"; then
+            printf '%s did not report a password error for the %s password test.\n' "$format" "$attempt" >&2
+            cat "password-$format-$attempt.log" >&2
+            exit 1
+        fi
+    done
+    EO_PASSWORD=$password "$render" "$runtime" "$PWD/locked.$format" "$PWD/unlocked-$format" 0.6
+    test -s "$PWD/unlocked-$format/page1.png"
+    sha256sum -c "password-$format.sha256"
+done
+
+# A reference selected on another sheet must still be written to the owning cell.
+cat > cross-sheet.js <<'JS'
+eoEngine.renameSheet("Input data");
+eoEngine.selectCells(0, 0, 0, 0);
+eoEngine.setCellText("4");
+eoEngine.selectCells(0, 1, 0, 1);
+eoEngine.setCellText("5");
+eoEngine.addSheet("Results");
+eoEngine.setActiveSheet(1);
+eoEngine.selectCells(1, 1, 1, 1);
+eoEngine.setCellText("=SUM('Input data'!A1:A2)");
+eoEngine.getState();
+JS
+check source.xlsx cross-sheet.js cross-sheet.xlsx
+check cross-sheet.xlsx reopen-sheet.js cross-sheet.ods
+"$node" - <<'JS'
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const sheet = execFileSync('unzip', ['-p', 'cross-sheet.xlsx', 'xl/worksheets/sheet2.xml'], { encoding: 'utf8' });
+assert.match(sheet, /SUM\((?:'|&apos;)?Input data(?:'|&apos;)?!A1:A2\)/, 'cross-sheet formula missing');
+const ods = execFileSync('unzip', ['-p', 'cross-sheet.ods', 'content.xml'], { encoding: 'utf8' });
+assert.match(ods, /table:formula="[^"]*SUM\(/, 'cross-sheet formula missing from ODS');
+JS
+
+# Use independent OOXML/ODF fixtures for structure and presentation fidelity.
+cp "$fixtures/p0-layout.docx" p0-layout.docx
+cp "$fixtures/p0-layout.odt" p0-layout.odt
+cp "$fixtures/p0-workbook.xlsx" p0-workbook.xlsx
+cp "$fixtures/p0-workbook.ods" p0-workbook.ods
+cat > p0-freeze.js <<'JS'
+eoEngine.setActiveSheet(0);
+eoEngine.freezePanes(1, 1);
+eoEngine.getState();
+JS
+cat > p0-active-sheet.js <<'JS'
+eoEngine.setActiveSheet(1);
+eoEngine.getState();
+JS
+check p0-layout.docx word.js p0-saved.docx
+check p0-layout.odt word.js p0-saved.odt
+check p0-layout.docx word.js p0-cross.odt
+check p0-layout.odt word.js p0-cross.docx
+check p0-saved.odt word.js p0-layout.pdf
+check p0-workbook.xlsx p0-freeze.js p0-saved.xlsx
+check p0-workbook.ods p0-freeze.js p0-saved.ods
+check p0-workbook.xlsx p0-freeze.js p0-cross.ods
+check p0-workbook.xlsx p0-active-sheet.js p0-selected.csv
+check p0-workbook.ods p0-active-sheet.js p0-selected-from-ods.csv
+
+if ! "$node" "$test_sources/check-office-fidelity.cjs"; then
+    # Keep only the generated test documents so a failed check can be inspected
+    # after the disposable SDK removes its working directory.
+    if [[ -n ${OFFICEFISH_FIDELITY_OUTPUT:-} ]]; then
+        tar -czf "$OFFICEFISH_FIDELITY_OUTPUT" \
+            p0-saved.docx p0-cross.docx p0-saved.odt p0-cross.odt p0-layout.pdf \
+            p0-saved.xlsx p0-saved.ods p0-cross.ods p0-selected.csv p0-selected-from-ods.csv
+        printf 'Saved fidelity fixtures to %s\n' "$OFFICEFISH_FIDELITY_OUTPUT" >&2
+    fi
+    exit 1
+fi

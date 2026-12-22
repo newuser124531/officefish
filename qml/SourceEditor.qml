@@ -5,8 +5,10 @@ import OfficeFish 1.0
 PinchArea {
     id: view
     property var document: ({})
+    readonly property string currentGrammar: document.sourceGrammar || document.formatId || ""
     property bool editing
     property bool formatted
+    property bool wrapLines: true
     property bool live
     property bool continuous: true
     property bool allowBackSwipe: false
@@ -83,7 +85,7 @@ PinchArea {
     }
 
     function restyle() {
-        syntax.install(editor.textDocument, document.format || "", dark)
+        syntax.install(editor.textDocument, currentGrammar, dark)
     }
 
     function syncDocument() {
@@ -107,6 +109,33 @@ PinchArea {
             textUpdate(editor.text)
     }
 
+    function formatJson() {
+        var formattedText = office.formattedJson(editor.text)
+        if (formattedText !== editor.text) {
+            var caret = editor.cursorPosition
+            editor.remove(0, editor.length)
+            editor.insert(0, formattedText)
+            editor.cursorPosition = Math.min(caret, editor.length)
+            flush()
+        }
+    }
+
+    function findNext(query) {
+        if (!query)
+            return false
+        var needle = query.toLowerCase()
+        var content = editor.text.toLowerCase()
+        var next = content.indexOf(needle, editor.selectionEnd)
+        if (next < 0)
+            next = content.indexOf(needle)
+        if (next < 0)
+            return false
+        editor.select(next, next + query.length)
+        code.contentY = Math.max(0, Math.min(code.contentHeight - code.height,
+            editor.positionToRectangle(next).y - Theme.paddingMedium))
+        return true
+    }
+
     function goToLine(line) {
         rebuildLineStarts()
         if (line > 0 && line <= lineStarts.length) {
@@ -116,6 +145,7 @@ PinchArea {
         }
     }
 
+    onCurrentGrammarChanged: if (live) restyle()
     onDocumentChanged: syncDocument()
     onLiveChanged: syncDocument()
     onDarkChanged: if (live) restyle()
@@ -143,7 +173,7 @@ PinchArea {
         visible: !view.formatted
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: width
+        contentWidth: view.wrapLines ? width : Math.max(width, editor.x + editor.contentWidth + Theme.paddingSmall)
         contentHeight: Math.max(height, editor.contentHeight + 2 * Theme.paddingSmall)
         flickableDirection: Flickable.VerticalFlick
         onMovementEnded: view.snapSection()
@@ -160,7 +190,7 @@ PinchArea {
             selectedTextColor: Theme.primaryColor
             font.family: "monospace"
             font.pixelSize: Math.max(8, Math.round(Theme.fontSizeSmall * view.zoom))
-            wrapMode: TextEdit.Wrap
+            wrapMode: view.wrapLines ? TextEdit.Wrap : TextEdit.NoWrap
             textFormat: TextEdit.PlainText
             readOnly: !view.editing
             selectByMouse: false
