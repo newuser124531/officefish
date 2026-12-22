@@ -1,0 +1,20 @@
+event: Tideglass Field Week
+first_day: "2027-05-17"
+last_day: "2027-05-19"
+language: en-GB
+
+field_sites:
+  - name: North Jetty
+    activity: Shore survey
+    capacity: 8
+  - name: Saltmarsh Loop
+    activity: Habitat walk
+    capacity: 10
+  - name: Lighthouse Steps
+    activity: Photo transect
+    capacity: 8
+
+meeting:
+  day: Monday
+  time: "09:00"
+  location: North Jetty noticeboard

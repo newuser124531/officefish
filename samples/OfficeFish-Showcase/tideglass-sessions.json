@@ -1,0 +1,53 @@
+{
+  "event": "Tideglass Field Week",
+  "sessions": [
+    {
+      "date": "2027-05-17",
+      "time": "09:00",
+      "site": "North Jetty",
+      "activity": "Shore survey",
+      "capacity": 8,
+      "booked": 6
+    },
+    {
+      "date": "2027-05-17",
+      "time": "14:00",
+      "site": "Harbour Lab",
+      "activity": "Sorting session",
+      "capacity": 12,
+      "booked": 10
+    },
+    {
+      "date": "2027-05-18",
+      "time": "10:30",
+      "site": "Saltmarsh Loop",
+      "activity": "Habitat walk",
+      "capacity": 10,
+      "booked": 8
+    },
+    {
+      "date": "2027-05-18",
+      "time": "15:00",
+      "site": "Harbour Lab",
+      "activity": "Sample catalogue",
+      "capacity": 10,
+      "booked": 7
+    },
+    {
+      "date": "2027-05-19",
+      "time": "09:30",
+      "site": "Lighthouse Steps",
+      "activity": "Photo transect",
+      "capacity": 8,
+      "booked": 8
+    },
+    {
+      "date": "2027-05-19",
+      "time": "14:30",
+      "site": "Harbour Lab",
+      "activity": "Results review",
+      "capacity": 12,
+      "booked": 9
+    }
+  ]
+}

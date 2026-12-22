@@ -13,6 +13,14 @@ For Harpoon, add the OfficeFish GitHub repository as an app source. The build
 targets Sailfish OS 5.2 on ARM64. See [DEVELOPMENT.md](DEVELOPMENT.md) for
 building and installing from source.
 
+## Sample files
+
+Try OfficeFish with the Tideglass Field Week samples. The pack includes editable documents, workbooks, slides, PDFs and source files.
+
+[Download all samples (ZIP)](https://raw.githubusercontent.com/newuser124531/officefish/main/samples/OfficeFish-Showcase.zip)
+
+[Browse the individual files and screenshot guide](https://github.com/newuser124531/officefish/tree/main/samples/OfficeFish-Showcase)
+
 ## Open and edit
 
 Open a file from **Recent files** or **Open file**. In compatible Sailfish

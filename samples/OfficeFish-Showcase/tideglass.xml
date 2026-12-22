@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<programme title="Tideglass Field Week" xml:lang="en-GB">
+  <session date="2027-05-17" time="09:00" capacity="8">
+    <site>North Jetty</site>
+    <activity>Shore survey</activity>
+  </session>
+  <session date="2027-05-18" time="10:30" capacity="10">
+    <site>Saltmarsh Loop</site>
+    <activity>Habitat walk</activity>
+  </session>
+  <session date="2027-05-19" time="09:30" capacity="8">
+    <site>Lighthouse Steps</site>
+    <activity>Photo transect</activity>
+  </session>
+</programme>
