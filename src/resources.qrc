@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/officefish">
+        <file>pdf-notes.js</file>
+    </qresource>
+</RCC>

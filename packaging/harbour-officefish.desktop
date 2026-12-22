@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=OfficeFish
+Exec=harbour-officefish %u
+X-DBusActivatable=true
+X-Share-Methods=documents;
+Icon=harbour-officefish
+Terminal=false
+X-Nemo-Application-Type=silica-qt5
+Categories=Office;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/pdf;application/vnd.ms-excel;application/msword;application/rtf;text/rtf;text/csv;text/plain;text/x-python;text/x-tex;application/x-tex;text/markdown;text/x-markdown;
+
+[X-Sailjail]
+ExecDBus=harbour-officefish --dbus
+OrganizationName=newuser124531
+ApplicationName=harbour-officefish
+Permissions=Documents;Downloads;RemovableMedia;Sharing
+
+[X-Share Method documents]
+Description=Open in OfficeFish
+Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/pdf;application/vnd.ms-excel;application/msword;application/rtf;text/rtf;text/csv;text/plain;text/x-python;text/x-tex;application/x-tex;text/markdown;text/x-markdown;
+SupportsMultipleFiles=no

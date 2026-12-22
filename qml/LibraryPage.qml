@@ -1,0 +1,131 @@
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import Sailfish.Pickers 1.0
+
+Page {
+    id: home
+    allowedOrientations: Orientation.All
+    signal documentChosen(string path)
+
+    Component {
+        id: picker
+        FilePickerPage {
+            title: "Open document"
+            onSelectedContentPropertiesChanged: {
+                var path = selectedContentProperties ? selectedContentProperties.filePath : ""
+                if (path)
+                    home.documentChosen(path)
+            }
+        }
+    }
+
+    Component {
+        id: aboutPage
+        Page {
+            allowedOrientations: Orientation.All
+            SilicaFlickable {
+                anchors.fill: parent
+                contentHeight: aboutColumn.height
+                Column {
+                    id: aboutColumn
+                    width: parent.width
+                    spacing: Theme.paddingMedium
+                    PageHeader { title: "About OfficeFish" }
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: "OfficeFish %1\nCopyright © 2026 OfficeFish contributors."
+                              .arg(Qt.application.version)
+                    }
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: "OfficeFish provides native, offline editing on Sailfish OS using Euro-Office, which is based on ONLYOFFICE by Ascensio System SIA."
+                    }
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: "You may redistribute OfficeFish under the GNU AGPL v3. It comes without warranty. Bundled components retain their own copyright and licence notices."
+                    }
+                    Button {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Licence and credits"
+                        onClicked: Qt.openUrlExternally("https://github.com/newuser124531/officefish/blob/v"
+                                                      + Qt.application.version + "/UPSTREAM.md")
+                    }
+                    Button {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Source for this release"
+                        onClicked: Qt.openUrlExternally("https://github.com/newuser124531/officefish/releases/tag/v"
+                                                      + Qt.application.version)
+                    }
+                }
+            }
+        }
+    }
+
+    SilicaListView {
+        id: launcher
+        objectName: "recentFiles"
+        anchors.fill: parent
+        model: office.recentFiles
+        PullDownMenu {
+            MenuItem {
+                text: "Clear recent files"
+                visible: launcher.count > 0
+                onClicked: office.clearRecentFiles()
+            }
+            MenuItem { text: "About"; onClicked: pageStack.push(aboutPage) }
+        }
+        header: Column {
+            width: launcher.width
+            PageHeader { title: "OfficeFish" }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Open file"
+                enabled: !office.busy
+                onClicked: pageStack.push(picker)
+            }
+            SectionTitle { text: "Recent files"; visible: launcher.count > 0 }
+        }
+        delegate: BackgroundItem {
+            width: launcher.width
+            height: Theme.itemSizeMedium
+            enabled: !office.busy
+            Accessible.name: modelData.name
+            Accessible.role: Accessible.Button
+            onClicked: home.documentChosen(modelData.path)
+
+            Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.horizontalPageMargin
+                anchors.rightMargin: Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.paddingSmall / 2
+                Label {
+                    width: parent.width
+                    text: modelData.name
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                }
+                Label {
+                    width: parent.width
+                    text: modelData.folder
+                    textFormat: Text.PlainText
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    elide: Text.ElideLeft
+                }
+            }
+        }
+        VerticalScrollDecorator {}
+    }
+
+}
