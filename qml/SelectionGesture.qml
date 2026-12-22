@@ -6,6 +6,8 @@ MouseArea {
     property Item coordinates
     property bool allowHold: true
     property bool allowBackSwipe: false
+    property bool allowPageSwipe: false
+    property bool trackingPage: false
     property bool holding: false
     property bool consumed: false
     property bool trackingBack: false
@@ -16,13 +18,15 @@ MouseArea {
     signal extendedTo(real viewportX, real viewportY)
     signal finished()
     signal backRequested()
+    signal pageSwiped(int direction)
 
-    preventStealing: holding || trackingBack
+    preventStealing: holding || trackingBack || trackingPage
 
     onPressed: {
         holding = false
         consumed = false
         trackingBack = false
+        trackingPage = false
         down = mapToItem(coordinates, mouse.x, mouse.y)
     }
     onClicked: if (!consumed) {
@@ -34,7 +38,7 @@ MouseArea {
         doubleTappedAt(point.x, point.y)
     }
     onPressAndHold: {
-        if (!allowHold || trackingBack) {
+        if (!allowHold || trackingBack || trackingPage) {
             mouse.accepted = false
         } else {
             holding = true
@@ -53,6 +57,12 @@ MouseArea {
                 trackingBack = true
                 consumed = true
             }
+        } else if (allowPageSwipe) {
+            var horizontal = point.x - down.x
+            if (Math.abs(horizontal) > Theme.paddingSmall && Math.abs(horizontal) > 1.65 * Math.abs(point.y - down.y)) {
+                trackingPage = true
+                consumed = true
+            }
         }
     }
     onReleased: {
@@ -64,13 +74,21 @@ MouseArea {
             if (dx >= Theme.itemSizeExtraSmall && dx > 1.65 * Math.abs(point.y - down.y))
                 backRequested()
         }
+        if (trackingPage) {
+            var end = mapToItem(coordinates, mouse.x, mouse.y)
+            var distance = end.x - down.x
+            if (Math.abs(distance) >= Theme.itemSizeExtraSmall)
+                pageSwiped(distance < 0 ? 1 : -1)
+        }
         holding = false
         trackingBack = false
+        trackingPage = false
     }
     onCanceled: {
         if (holding)
             finished()
         holding = false
         trackingBack = false
+        trackingPage = false
     }
 }

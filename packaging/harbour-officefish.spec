@@ -1,6 +1,6 @@
 Name:           harbour-officefish
-Version:        0.2.3
-Release:        1
+Version:        0.2.9
+Release:        2
 Summary:        Offline document editing for Sailfish OS
 License:        AGPL-3.0-only
 URL:            https://github.com/newuser124531/officefish
@@ -10,6 +10,7 @@ BuildRequires:  cmake
 BuildRequires:  gcc-c++
 BuildRequires:  ninja
 BuildRequires:  pkgconfig(sailfishapp)
+BuildRequires:  zlib-devel
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5DBus)
 BuildRequires:  pkgconfig(Qt5Gui)
@@ -18,6 +19,7 @@ BuildRequires:  pkgconfig(Qt5Quick)
 Requires:       sailfishsilica-qt5
 Requires:       sailfish-components-pickers-qt5
 Requires:       declarative-transferengine-qt5
+Requires:       qt5-qtdeclarative-import-multimedia
 %global debug_package %{nil}
 
 %description
@@ -32,13 +34,19 @@ with the upstream source references.
 %build
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=%{_prefix} \
     -DOFFICEFISH_VENDOR=%{_officefish_vendor} -DOFFICEFISH_LICENCE_DIR=%{_officefish_licences} \
-    -DOFFICEFISH_RUNTIME_DIR=%{_officefish_runtime} -DEO_ENGINE_TOOLS=ON
+    -DOFFICEFISH_RUNTIME_DIR=%{_officefish_runtime} -DEO_ENGINE_TOOLS=ON \
+    -DOFFICEFISH_ENGINE_SOURCE=%{_officefish_engine_source}
 cmake --build build --parallel 2
 
 %install
 DESTDIR=%{buildroot} cmake --install build
 
 %check
+bash scripts/desktop-mime.sh --check
+cmake --build build --parallel 2 --target officefish-format-checks officefish-input-checks
+./build/officefish-format-checks "$PWD"
+./build/officefish-input-checks
+"%{_officefish_node}" tests/check-page-anchor.cjs qml/DocumentCanvas.qml qml/harbour-officefish.qml
 bash tests/check-rpm-licences.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \
     "%{buildroot}%{_datadir}/licenses/%{name}"
 bash tests/smoke.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \

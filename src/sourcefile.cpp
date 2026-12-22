@@ -1,20 +1,39 @@
 #include "sourcefile.h"
+#include "configsyntax.h"
 
 #include "md4c-html.h"
 #include <tree_sitter/api.h>
 
 #include <QRegularExpression>
 #include <QStringList>
-#include <QTextCodec>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QUrl>
 
 #include <algorithm>
 #include <memory>
 
-extern "C" const TSLanguage *tree_sitter_python();
+extern "C" {
+const TSLanguage *tree_sitter_python();
+const TSLanguage *tree_sitter_javascript();
+const TSLanguage *tree_sitter_typescript();
+const TSLanguage *tree_sitter_tsx();
+}
 
 namespace {
 constexpr int MaxIssues = 100;
-const QByteArray Utf8Bom = QByteArray::fromHex("efbbbf");
+constexpr int DiagnosticChars = 512 * 1024;
+const QPair<QString, QString> grammars[] = {
+    {"txt", "Plain text"}, {"py", "Python"}, {"tex", "TeX"}, {"md", "Markdown"},
+    {"js", "JavaScript and JSX"}, {"ts", "TypeScript"}, {"tsx", "TSX"},
+    {"html", "HTML"}, {"css", "Stylesheet"}, {"json", "JSON"}, {"jsonc", "JSON with comments"},
+    {"xml", "XML"}, {"yaml", "YAML"}, {"toml", "TOML"}, {"ini", "INI and configuration"},
+    {"env", "Environment file"}, {"properties", "Properties"}, {"shell", "Shell"},
+    {"make", "Makefile"}, {"docker", "Dockerfile"}, {"cmake", "CMake"},
+    {"c-like", "C-family source"}, {"patch", "Patch"}, {"ignore", "Ignore file"}
+};
 
 void issue(QVariantList &issues, int line, const QString &message)
 {
@@ -22,18 +41,21 @@ void issue(QVariantList &issues, int line, const QString &message)
         issues.append(QVariantMap{{"line", line}, {"message", message}});
 }
 
-void pythonIssues(QVariantList &issues, const QString &text)
+void treeIssues(QVariantList &issues, const QString &text, const TSLanguage *language)
 {
     const QByteArray code = text.toUtf8();
     std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser(ts_parser_new(), ts_parser_delete);
-    if (!ts_parser_set_language(parser.get(), tree_sitter_python())) {
-        issue(issues, 1, QStringLiteral("Python parser unavailable"));
+    if (!parser || !ts_parser_set_language(parser.get(), language)) {
+        issue(issues, 1, QStringLiteral("Syntax parser unavailable"));
         return;
     }
+    ts_parser_set_timeout_micros(parser.get(), 150000);
     std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree(
         ts_parser_parse_string(parser.get(), nullptr, code.constData(), uint32_t(code.size())), ts_tree_delete);
-    if (!tree)
+    if (!tree) {
+        issue(issues, 1, QStringLiteral("Syntax check stopped after reaching the time budget"));
         return;
+    }
 
     TSTreeCursor cursor = ts_tree_cursor_new(ts_tree_root_node(tree.get()));
     while (issues.size() < MaxIssues) {
@@ -42,7 +64,7 @@ void pythonIssues(QVariantList &issues, const QString &text)
         if (ts_node_is_missing(node)) {
             issue(issues, line, QStringLiteral("Expected %1").arg(QString::fromUtf8(ts_node_type(node))));
         } else if (ts_node_is_error(node)) {
-            issue(issues, line, QStringLiteral("Python syntax error"));
+            issue(issues, line, QStringLiteral("Syntax error"));
         } else if (ts_node_has_error(node) && ts_tree_cursor_goto_first_child(&cursor)) {
             continue;
         }
@@ -176,7 +198,7 @@ void markdownIssues(QVariantList &issues, const QStringList &lines)
         issue(issues, opened + 1, QStringLiteral("Unclosed fenced code block"));
 }
 
-QString markdownPreview(const QString &markdown)
+QString markdownPreview(const QString &markdown, const QString &path)
 {
     const QByteArray source = markdown.toUtf8();
     QByteArray html;
@@ -187,61 +209,152 @@ QString markdownPreview(const QString &markdown)
                 MD_DIALECT_GITHUB | MD_FLAG_NOHTML, 0) != 0)
         return {};
 
-    QString preview = QString::fromUtf8(html);
-    // Qt rich text resolves image resources automatically. Keep only the escaped alt text.
-    static const QRegularExpression images(QStringLiteral(R"IMG(<img\b[^>]*\balt="([^"]*)"[^>]*>)IMG"));
-    preview.replace(images, QStringLiteral("[\\1]"));
-    return preview;
+    const QString rendered = QString::fromUtf8(html);
+    static const QRegularExpression images(QStringLiteral(R"IMG(<img src="([^"]*)" alt="([^"]*)"[^>]*>)IMG"));
+    const QString folder = QFileInfo(path).dir().canonicalPath();
+    auto matches = images.globalMatch(rendered);
+    QString preview;
+    int offset = 0;
+    int budget = 8 * 1024 * 1024;
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        preview += rendered.mid(offset, match.capturedStart() - offset);
+        offset = match.capturedEnd();
+        const QUrl url = QUrl::fromEncoded(match.captured(1).toUtf8(), QUrl::StrictMode);
+        const QString relative = url.path();
+        const QFileInfo target(QDir(folder).filePath(relative));
+        const QString actual = target.canonicalFilePath();
+        const QString alt = match.captured(2);
+        QByteArray data;
+        QByteArray type;
+        if (!folder.isEmpty() && url.isRelative() && !url.hasQuery() && !url.hasFragment()
+                && !relative.startsWith('/') && actual.startsWith(folder + '/') && target.isFile()
+                && target.size() <= qMin(2 * 1024 * 1024, budget)) {
+            QFile image(actual);
+            if (image.open(QIODevice::ReadOnly)) {
+                QImageReader reader(&image);
+                type = reader.format().toLower();
+                const QSize size = reader.size();
+                if ((type == "png" || type == "jpeg" || type == "gif") && size.isValid()
+                        && qint64(size.width()) * size.height() <= 4000000 && image.seek(0))
+                    data = image.readAll();
+            }
+        }
+        budget -= data.size();
+        preview += data.isEmpty() ? QStringLiteral("[%1]").arg(alt)
+            : QStringLiteral("<img src=\"data:image/%1;base64,%2\" alt=\"%3\" />")
+                .arg(QString::fromLatin1(type), QString::fromLatin1(data.toBase64()), alt);
+    }
+    return preview + rendered.mid(offset);
 }
 }
 
-bool SourceFile::load(const QByteArray &bytes)
+bool SourceFile::load(const QByteArray &bytes, const QByteArray &codec)
 {
-    if (bytes.contains('\0'))
+    if (!encoding.decode(bytes, codec, &text))
         return false;
     originalBytes = bytes;
-    bom = bytes.startsWith(Utf8Bom);
-    const int offset = bom ? Utf8Bom.size() : 0;
-    QTextCodec::ConverterState state;
-    text = QTextCodec::codecForName("UTF-8")->toUnicode(bytes.constData() + offset, bytes.size() - offset, &state);
-    if (state.invalidChars || state.remainingChars)
-        return false;
-
-    const int crlf = bytes.count("\r\n");
-    const int lf = bytes.count('\n') - crlf;
-    const int cr = bytes.count('\r') - crlf;
-    if (crlf > 0 && crlf >= lf && crlf >= cr)
-        newline = "\r\n";
-    else if (cr > lf)
-        newline = "\r";
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace('\r', '\n');
     savedText = text;
     return true;
 }
 
-QByteArray SourceFile::bytes() const
+bool SourceFile::bytes(QByteArray *output) const
 {
-    if (!modified())
-        return originalBytes;
-    QByteArray output = text.toUtf8();
-    if (newline != "\n")
-        output.replace("\n", newline);
-    if (bom)
-        output.prepend(Utf8Bom);
-    return output;
+    if (modified())
+        return encoding.encode(text, output, &savedText);
+    *output = originalBytes;
+    return true;
 }
 
-void SourceFile::analyse(const QString &format)
+QString sourceGrammar(const QString &format, const QString &path, const QString &text)
+{
+    const QFileInfo file(path);
+    const QString suffix = file.suffix().toLower();
+    const QString name = file.fileName().toLower();
+    if (format == "txt") {
+        static const QStringList shells = {"sh", "bash", "zsh", "fish", "ksh", "dash"};
+        static const QStringList cLike = {"c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "cs", "java", "kt", "kts",
+                                         "swift", "go", "rs", "dart", "qml"};
+        if (name == "makefile" || name == "gnumakefile" || suffix == "mk")
+            return QStringLiteral("make");
+        if (name == "dockerfile" || name == "containerfile" || name.startsWith("dockerfile.") || name.endsWith(".dockerfile"))
+            return QStringLiteral("docker");
+        if (name == "cmakelists.txt" || suffix == "cmake")
+            return QStringLiteral("cmake");
+        if (name == ".gitignore" || name == ".dockerignore")
+            return QStringLiteral("ignore");
+        if (suffix == "diff" || suffix == "patch")
+            return QStringLiteral("patch");
+        if (cLike.contains(suffix))
+            return QStringLiteral("c-like");
+        if (shells.contains(suffix))
+            return QStringLiteral("shell");
+        if (text.startsWith("#!")) {
+            const int end = text.indexOf('\n');
+            const auto firstLine = text.mid(2, end >= 0 ? qMin(end - 2, 510) : 510);
+            static const QRegularExpression interpreter(
+                QStringLiteral(R"(^\s*(?:(?:\S*/)?env(?:\s+(?:-S|--split-string))?\s+)?(?:\S*/)?([\w.+-]+)(?=\s|$))"));
+            const QString program = interpreter.match(firstLine).captured(1);
+            if (shells.contains(program))
+                return QStringLiteral("shell");
+            static const QRegularExpression python(QStringLiteral(R"(^python(?:[23](?:\.\d+)?)?$)"));
+            if (python.match(program).hasMatch())
+                return QStringLiteral("py");
+            if (program == "node" || program == "nodejs" || program == "bun")
+                return QStringLiteral("js");
+            if (program == "deno" || program == "tsx")
+                return QStringLiteral("ts");
+        }
+    }
+    if (format == "ts" && suffix == "tsx")
+        return QStringLiteral("tsx");
+    if (format == "json" && suffix == "jsonc")
+        return QStringLiteral("jsonc");
+    if (format == "ini" && (suffix == "env" || suffix == "properties"))
+        return suffix;
+    return format;
+}
+
+QVariantList sourceGrammars()
+{
+    QVariantList list{QVariantMap{{"value", ""}, {"label", "Automatic"}}};
+    for (const auto &grammar : grammars)
+        list.append(QVariantMap{{"value", grammar.first}, {"label", grammar.second}});
+    return list;
+}
+
+bool validSourceGrammar(const QString &grammar)
+{
+    return grammar.isEmpty() || std::any_of(std::begin(grammars), std::end(grammars),
+        [&](const auto &item) { return item.first == grammar; });
+}
+
+void SourceFile::analyse(const QString &format, const QString &path, const QString &overrideGrammar)
 {
     issues.clear();
-    if (format == "py") {
-        pythonIssues(issues, text);
-    } else if (format == "tex") {
-        texIssues(issues, text.split('\n'));
-    } else {
-        markdownIssues(issues, text.split('\n'));
-        preview = markdownPreview(text);
+    preview.clear();
+    structure.clear();
+    const QString grammar = overrideGrammar.isEmpty() ? sourceGrammar(format, path, text) : overrideGrammar;
+    if (format == "md")
+        preview = markdownPreview(text, path);
+    if (grammar == "txt" || grammar == "css" || grammar == "html" || grammar == "c-like" || grammar == "patch"
+            || grammar == "shell" || grammar == "make" || grammar == "docker" || grammar == "cmake" || grammar == "ignore")
+        return;
+    if (text.size() > DiagnosticChars) {
+        issue(issues, 1, QStringLiteral("Syntax diagnostics are paused for this large file"));
+        return;
     }
+    const TSLanguage *language = grammar == "py" ? tree_sitter_python()
+        : grammar == "js" ? tree_sitter_javascript()
+        : grammar == "ts" ? tree_sitter_typescript() : grammar == "tsx" ? tree_sitter_tsx() : nullptr;
+    if (language)
+        treeIssues(issues, text, language);
+    else if (grammar == "tex")
+        texIssues(issues, text.split('\n'));
+    else if (grammar == "md")
+        markdownIssues(issues, text.split('\n'));
+    else
+        analyseConfig(grammar, text, issues, structure);
     std::stable_sort(issues.begin(), issues.end(), [](const QVariant &left, const QVariant &right) {
         return left.toMap().value("line").toInt() < right.toMap().value("line").toInt();
     });

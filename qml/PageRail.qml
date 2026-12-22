@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 Item {
     id: rail
     width: parent.width
-    height: visible ? Theme.itemSizeExtraSmall : 0
+    height: visible ? Theme.itemSizeSmall : 0
     property int index: 0
     property int count: 0
     property int zoomPercent: 100
@@ -12,10 +12,8 @@ Item {
     property bool ready
     signal navigate(int index)
     signal jump()
-    signal changeMode(bool continuous)
+    signal chooseMode()
     signal zoomAction(string action)
-
-    function showModeMenu() { modeMenu.open(modeButton) }
 
     Rectangle {
         anchors.fill: parent
@@ -30,6 +28,7 @@ Item {
         CompactButton {
             id: previousButton
             objectName: "previousPage"
+            height: parent.height
             width: Theme.itemSizeExtraSmall * 0.8
             text: "‹"
             labelSize: Theme.fontSizeHuge
@@ -39,6 +38,7 @@ Item {
         }
         CompactButton {
             objectName: "jumpToPage"
+            height: parent.height
             width: Math.max(0, parent.width - previousButton.width - nextButton.width
                               - modeButton.width - zoomButton.width)
             small: true
@@ -50,6 +50,7 @@ Item {
         CompactButton {
             id: nextButton
             objectName: "nextPage"
+            height: parent.height
             width: Theme.itemSizeExtraSmall * 0.8
             text: "›"
             labelSize: Theme.fontSizeHuge
@@ -60,16 +61,19 @@ Item {
         CompactButton {
             id: modeButton
             objectName: "pageMode"
-            width: Math.min(parent.width * 0.24, implicitWidth)
+            height: parent.height
+            width: Math.max(Theme.itemSizeSmall, Math.min(parent.width * 0.3, implicitWidth))
             small: true
-            text: rail.scrolling ? "Scroll ▾" : "Page ▾"
-            Accessible.name: "Page navigation. " + text
+            primary: true
+            text: rail.scrolling ? "Scroll ▾" : "Pages ▾"
+            Accessible.name: rail.scrolling ? "Reading mode, continuous scrolling" : "Reading mode, page by page"
             enabled: rail.ready
-            onClicked: rail.showModeMenu()
+            onClicked: rail.chooseMode()
         }
         CompactButton {
             id: zoomButton
             objectName: "zoomOptions"
+            height: parent.height
             width: Math.min(parent.width * 0.25, implicitWidth)
             small: true
             text: rail.zoomPercent + "% ▾"
@@ -79,11 +83,6 @@ Item {
         }
     }
 
-    ContextMenu {
-        id: modeMenu
-        MenuItem { text: "Scroll"; onClicked: rail.changeMode(true) }
-        MenuItem { text: "Page by page"; onClicked: rail.changeMode(false) }
-    }
     ContextMenu {
         id: zoomMenu
         MenuItem { text: "Zoom in"; onClicked: rail.zoomAction("in") }

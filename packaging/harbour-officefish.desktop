@@ -8,15 +8,15 @@ Icon=harbour-officefish
 Terminal=false
 X-Nemo-Application-Type=silica-qt5
 Categories=Office;
-MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/pdf;application/vnd.ms-excel;application/msword;application/rtf;text/rtf;text/csv;text/plain;text/x-python;text/x-tex;application/x-tex;text/markdown;text/x-markdown;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/rtf;text/rtf;application/msword;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;text/x-csv;text/tab-separated-values;text/x-psv;application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;application/vnd.ms-powerpoint;text/plain;text/x-log;text/markdown;text/x-markdown;text/html;application/xhtml+xml;text/css;text/x-scss;text/x-sass;text/javascript;application/javascript;application/x-javascript;text/jsx;text/typescript;application/typescript;text/tsx;text/x-python;text/x-tex;application/x-tex;text/x-bibtex;application/json;text/json;application/yaml;application/x-yaml;text/yaml;text/x-yaml;application/toml;text/x-toml;application/xml;text/xml;application/xslt+xml;application/x-ini;text/x-ini;text/x-java-properties;
 
 [X-Sailjail]
 ExecDBus=harbour-officefish --dbus
 OrganizationName=newuser124531
 ApplicationName=harbour-officefish
-Permissions=Documents;Downloads;RemovableMedia;Sharing
+Permissions=Documents;Downloads;RemovableMedia;Sharing;Camera
 
 [X-Share Method documents]
 Description=Open in OfficeFish
-Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/pdf;application/vnd.ms-excel;application/msword;application/rtf;text/rtf;text/csv;text/plain;text/x-python;text/x-tex;application/x-tex;text/markdown;text/x-markdown;
+Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/rtf;text/rtf;application/msword;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;text/x-csv;text/tab-separated-values;text/x-psv;application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;application/vnd.ms-powerpoint;text/plain;text/x-log;text/markdown;text/x-markdown;text/html;application/xhtml+xml;text/css;text/x-scss;text/x-sass;text/javascript;application/javascript;application/x-javascript;text/jsx;text/typescript;application/typescript;text/tsx;text/x-python;text/x-tex;application/x-tex;text/x-bibtex;application/json;text/json;application/yaml;application/x-yaml;text/yaml;text/x-yaml;application/toml;text/x-toml;application/xml;text/xml;application/xslt+xml;application/x-ini;text/x-ini;text/x-java-properties;
 SupportsMultipleFiles=no
