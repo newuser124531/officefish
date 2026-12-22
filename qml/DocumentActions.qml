@@ -8,6 +8,7 @@ Column {
     property bool canSave
     property bool source
     property bool pdf
+    property bool clipboardPaste
     property bool formatting
     property bool placingNote
     property bool selectionNote
@@ -18,6 +19,7 @@ Column {
     property int issueCount: 0
 
     signal edit()
+    signal pasteText()
     signal save()
     signal tools()
     signal showFormat()
@@ -102,7 +104,7 @@ Column {
         height: visible ? Theme.itemSizeSmall : 0
         spacing: Theme.paddingSmall
         readonly property int count: actions.pdf
-            ? (actions.selectionNote ? 4 : 3) : actions.formatting ? 3 : 2
+            ? (actions.selectionNote ? 4 : 3) : (actions.formatting ? 3 : 2) + (actions.clipboardPaste ? 1 : 0)
         readonly property real itemWidth: (width - (count - 1) * spacing) / count
 
         CompactButton {
@@ -127,6 +129,15 @@ Column {
             small: actions.pdf && actions.selectionNote
             enabled: actions.ready
             onClicked: actions.pdf ? actions.placeNote() : actions.showFormat()
+        }
+        CompactButton {
+            objectName: "pasteText"
+            width: command.itemWidth
+            height: parent.height
+            visible: actions.clipboardPaste
+            text: "Paste"
+            enabled: actions.ready && office.clipboardTextAvailable
+            onClicked: actions.pasteText()
         }
         CompactButton {
             width: command.itemWidth

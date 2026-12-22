@@ -11,7 +11,8 @@ for path in LICENSE UPSTREAM.md engine-runtime-files.txt \
     editors-engine/LICENSE sdkjs/LICENSE.txt sdkjs-forms/LICENSE.txt \
     core-fonts/noto/LICENSE.txt core-fonts/ubuntu-font-family/LICENSE.txt \
     document-templates/LICENSE tree-sitter/LICENSE tree-sitter/LICENSE-Unicode \
-    tree-sitter-python/LICENSE md4c/LICENSE.md; do
+    tree-sitter-python/LICENSE tree-sitter-javascript/LICENSE tree-sitter-typescript/LICENSE \
+    tomlplusplus/LICENSE libyaml/License md4c/LICENSE.md; do
     if [[ ! -s "$licences/$path" ]]; then
         printf 'Missing package notice: %s\n' "$path" >&2
         exit 1

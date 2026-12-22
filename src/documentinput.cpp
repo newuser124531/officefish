@@ -1,11 +1,11 @@
 #include "documentinput.h"
 
-#include <QClipboard>
 #include <QGuiApplication>
 #include <QHash>
 #include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
 
 DocumentInput::DocumentInput(QQuickItem *parent) : QQuickItem(parent)
 {
@@ -17,7 +17,9 @@ QVariant DocumentInput::inputMethodQuery(Qt::InputMethodQuery query) const
     switch (query) {
     case Qt::ImEnabled: return isEnabled();
     case Qt::ImCursorRectangle: return boundingRect();
-    case Qt::ImHints: return int(Qt::ImhNoPredictiveText);
+    // The engine owns the text and this input target exposes no surrounding
+    // paragraph. Sailfish would otherwise treat every key as a sentence start.
+    case Qt::ImHints: return int(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
     case Qt::ImSurroundingText:
     case Qt::ImCurrentSelection: return QString();
     case Qt::ImCursorPosition:
@@ -56,9 +58,7 @@ void DocumentInput::geometryChanged(const QRectF &now, const QRectF &before)
 void DocumentInput::keyPressEvent(QKeyEvent *event)
 {
     if (event->matches(QKeySequence::Paste)) {
-        const QString text = QGuiApplication::clipboard()->text();
-        if (!text.isEmpty())
-            emit committed(text);
+        emit pasteRequested();
         event->accept();
         return;
     }

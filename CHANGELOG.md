@@ -1,0 +1,73 @@
+# OfficeFish version history
+
+## 0.2.10
+
+- Fix startup on Sailfish OS. The speaker notes editor uses the native Silica
+  plain-text control, with line wrapping and keyboard input.
+
+## 0.2.9
+
+- RPM revision 2 corrects the rotated PDF smoke-test path and renders PDF
+  form widgets using the native text-box renderer.
+- Stop the Sailfish keyboard from reactivating Shift after each letter in the
+  native document editor. Manual Shift and composed characters still work.
+- Open new documents for editing and add a Paste button for word-processing
+  documents. Paste preserves the text's case and paragraph breaks.
+- Share the current document as a PDF from Print, including unsaved text.
+  The sharing sheet offers SeaPrint when its share plugin is installed.
+- Track Jolla Harbour submission, Harpoon Store listing, public GitHub issue
+  and contribution workflow, and first-time Sailfish usability testing.
+
+## 0.2.8
+
+- Add worksheet comments with replies, resolution and cell navigation.
+- Add worksheet paste options, transpose, drag fill, row and column sizing
+  handles, keyboard range selection and categorised formula help.
+- Browse tracked changes by author and end a multi-column section at the caret.
+- List PDF annotations, format free-text annotations and flag invalid form values.
+- Take a photo for a document, workbook or slide. Choose connector endpoints on
+  the page. The pinned Word editor uses free endpoints.
+- Add source whitespace and indentation guides, bracket matching and shortcuts.
+- Check the destination after staging a replacement. Exercise write failures,
+  interruption and conflicts in the format-check executable.
+
+See the [feature tracker](docs/OfficeFish-Feature-Tracker.md) for open work and
+what to verify on Sailfish OS.
+
+## 0.2.7
+
+- Search source files with regular expressions and preview replacements, including
+  captured text. Replace all is one undo step.
+- Save extensionless source files, recognise common filenames and shebangs,
+  and preserve mixed line endings around edits.
+- Reopen source files at the last caret and scroll position. Restore the last
+  visible worksheet, selection and viewport when reopening a workbook.
+- Preview Word table styles and workbook cell styles before applying them. Use
+  a size grid or exact dimensions when inserting a table.
+- Set custom bullets and starting list numbers. Insert odd or even section
+  breaks, set column spacing, position headers and footers, restart page
+  numbering, insert a page count and navigate between notes.
+- Resize selected objects proportionally and browse PDF page thumbnails.
+
+## 0.2.6
+
+Adds a Draft recovery queue with restore, copy and discard. Adds creation and
+editing for PPTX and ODP, including slide order, layouts and speaker notes.
+Extends PDF reading and markup with find, outlines, thumbnails, links, forms,
+ink, free-text annotations and a drawn signature pad. Adds document numbering,
+headers and footers, footnote settings, format painting, links, local picture
+insertion, basic shapes and charts, and worksheet tab management.
+See the [feature tracker](docs/OfficeFish-Feature-Tracker.md)
+for remaining implementation and verification work.
+
+## 0.2.5
+
+Put continuous and page-by-page reading controls in the viewer and Document
+options. Grouped file creation by document type. Extended source search,
+document formatting, comments and spreadsheet formatting.
+
+## 0.2.4
+
+Expanded file creation and routing, delimited import, protected document
+opening, presentation viewing and source diagnostics. Added the numbered
+format and fidelity checks used by subsequent prereleases.

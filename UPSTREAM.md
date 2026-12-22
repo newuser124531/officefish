@@ -29,7 +29,7 @@ packages the pinned ARM64 core build that runs them locally.
 | Euro-Office C++ editor engine | [editors-engine source and build files](https://github.com/Euro-Office/editors-engine/tree/10d091199fe1449378a691ac5b6a5ddbd1b4f4a4) |
 | Editor JavaScript, themes, SmartArt and chart assets | [sdkjs source and build files](https://github.com/Euro-Office/sdkjs/tree/052ea87a23667d98541df4f5ed28e6b016d6fcca), [sdkjs third-party notices](https://github.com/Euro-Office/sdkjs/blob/052ea87a23667d98541df4f5ed28e6b016d6fcca/3DPARTY.md), [sdkjs-forms source](https://github.com/Euro-Office/sdkjs-forms/tree/114db448704965637c17a9c381e0e7d062a1187c), [OfficeFish webpack configuration](scripts/sdk-webpack.cjs), [audited npm shrinkwrap](packaging/sdkjs-build-shrinkwrap.json) |
 | Fonts and font index | [core-fonts source and font licences](https://github.com/Euro-Office/core-fonts/tree/038caeb8d884ad0ef9805afee1074b41f0f630ca). OfficeFish excludes `ASC.ttf` and builds the font index from the remaining fonts. |
-| Blank DOCX template | [Document templates](https://github.com/Euro-Office/document-templates/tree/7cb6934e648d6d4dacd12aa260286e030cc0883c) |
+| Blank DOCX and PPTX templates, and ODP derived from the blank PPTX | [Document templates](https://github.com/Euro-Office/document-templates/tree/7cb6934e648d6d4dacd12aa260286e030cc0883c) |
 | V8 14.6.202.34 | [Source and licence](https://github.com/v8/v8/tree/14.6.202.34), [core build recipe](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/Common/3dParty/v8/nc-build.py) |
 | ICU 74.2 | [Source and licence](https://github.com/unicode-org/icu/tree/release-74-2), [core build recipe](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/Common/3dParty/icu/nc-build.py) |
 | Hunspell | [Core dependency source and licences](https://github.com/hunspell/hunspell/tree/v1.7.2), [editor wrapper dependency source and licences](https://github.com/hunspell/hunspell/tree/8a2fdfe5a6bb1cbafc04b0c8486abcefd17ad903) |
@@ -59,3 +59,28 @@ preserves the original licence texts for V8, ICU and the core Hunspell build.
 
 The Word 97 file in `tests/fixtures` contains two original plain-text test
 paragraphs. It is included in the source archive for the round-trip tests.
+
+
+## Local engine patch
+
+[`packaging/patches/protected-documents.patch`](packaging/patches/protected-documents.patch)
+passes PDF passwords to the engine's native reader and uses the upstream
+Office format checker to recognise password-protected OOXML. The engine links
+to the bundled `libx2tlib.so`, which supplies that checker. The build applies
+the patch to a temporary copy of the exact pinned editors-engine source and
+keeps the original checkout available for integrity checks.
+
+[`packaging/patches/editor-controls.patch`](packaging/patches/editor-controls.patch)
+connects additional native controls to the pinned editor APIs for text case,
+spacing, paragraph indentation, comment editing and spreadsheet merge checks.
+
+## Source diagnostics
+
+- [Tree-sitter JavaScript v0.23.1](https://github.com/tree-sitter/tree-sitter-javascript/tree/v0.23.1)
+  and [TypeScript v0.23.2](https://github.com/tree-sitter/tree-sitter-typescript/tree/v0.23.2)
+  supply the offline JavaScript, JSX, TypeScript and TSX grammars. The original MIT
+  licence notices are in the corresponding directories in third_party.
+- [LibYAML 0.2.5](https://github.com/yaml/libyaml/tree/0.2.5) supplies the YAML event
+  parser. Its MIT licence is in third_party/libyaml/License.
+- [toml++ 3.4.0](https://github.com/marzer/tomlplusplus/tree/v3.4.0) supplies the TOML
+  parser. Its MIT licence is in third_party/tomlplusplus/LICENSE.

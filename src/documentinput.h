@@ -14,6 +14,7 @@ public:
 signals:
     void preeditChanged();
     void committed(const QString &text);
+    void pasteRequested();
     void editingKey(int code, bool shift, bool control);
 
 protected:

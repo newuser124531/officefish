@@ -9,52 +9,72 @@ or server.
 
 Download the ARM64 RPM, matching source archive and SHA-256 checksums
 from [GitHub Releases](https://github.com/newuser124531/officefish/releases).
-For Harpoon, add the OfficeFish GitHub repository as an app source. The build
-targets Sailfish OS 5.2 on ARM64. See [DEVELOPMENT.md](DEVELOPMENT.md) for
-building and installing from source.
+For Harpoon, add the OfficeFish GitHub repository as an app source. Enable
+prereleases in the app's Harpoon settings if you want to test a prerelease.
+OfficeFish targets Sailfish OS 5.2 on ARM64.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for source builds and device checks.
 
-## Open and edit
+## Open, create and edit
 
 Open a file from **Recent files** or **Open file**. In compatible Sailfish
 apps, choose **OfficeFish** from **Open with** or **Open in OfficeFish**
-from **Share**. Files open in reading view. Tap **Edit** to type at the
-cursor or edit a cell. Touch and hold to select, then drag the selection
-handles. **Done** returns to reading. If changes are pending when you
-leave, OfficeFish offers **Save**, **Discard** and **Cancel**.
+from **Share**. **Create document** creates a blank file in a folder you choose and opens
+it for editing. In a word-processing document, **Paste** inserts plain text
+from the clipboard.
+The launcher menu offers **Open as text** for other decodable text files.
 
-| Format | Editing and saving |
+Documents open for reading. Tap **Edit** to type at the cursor or change a
+cell. Touch and hold to select, then drag the selection handles. **Done**
+returns to reading. When changes are pending, OfficeFish offers **Save**,
+**Discard** and **Cancel**.
+
+| Format | Workflows |
 | --- | --- |
-| DOCX, ODT, RTF | Edit and format text in the original format. RTF supports a subset of Word formatting. |
-| DOC | Edit the imported document and save it as DOCX. |
-| XLSX, ODS, XLS | Edit data, formulas, formatting and sheets, then save in the original format. |
-| CSV | Edit values in a single sheet and save as CSV. |
-| PDF | Add, edit or remove notes, highlight text, or convert an eligible page to editable objects. Save changes to PDF. Page conversion can change fonts and layout. |
-| TXT | Edit and save UTF-8 plain text. |
-| PY, TEX | Edit UTF-8 source with syntax highlighting and diagnostics. |
-| MD, MARKDOWN | Edit UTF-8 Markdown and switch between **Code** and **Formatted**. |
+| DOCX, ODT, RTF | Create, edit and save. RTF keeps basic formatting. Export to DOCX or ODT for richer editing. |
+| DOC | Read and edit an imported copy. Save as DOCX or export to ODT or PDF. |
+| XLSX, ODS | Create workbooks, edit cells and formulas, and save in the original format. Export to XLSX, ODS, PDF or delimited text. |
+| XLS | Read, edit and save legacy workbooks. OfficeFish checks the staged XLS round trip before replacing the original and offers XLSX or ODS for unsupported content. |
+| CSV, TSV, TAB, PSV | Pick the delimiter, encoding and decimal mark in the import preview. Edit as a grid or as raw text. The preview shows complete sampled rows. A normal save keeps the selected dialect. |
+| PPTX, ODP | Create and edit presentations. Organise slides, edit notes and export a PDF or PNG. |
+| PPT, PPS | Read legacy presentations and edit a copy saved as PPTX. |
+| PDF | Resume reading, find text and use the outline, thumbnails and links. Edit supported fields, add notes, draw ink or a signature, and mark selected text. Protected PDFs open in reading view. |
+| TXT, TEXT, LOG | Edit and find text, choose the encoding and switch line wrapping. |
+| Markdown | Edit the source and switch between **Code** and **Formatted**. Export to HTML or PDF. |
+| HTML, CSS, JS, TS, Python, TeX, JSON, YAML, TOML, XML and configuration files | Edit source with local highlighting, selectable syntax and offline diagnostics for supported languages. Structured data files offer an outline. |
 
-Use the navigation bar to choose **Scroll** or **Page**, enter a page
-number or change zoom. Page numbers refer to document pages in PDF and
-word-processing documents, and screenfuls in workbooks and source files.
-In a workbook, swipe the sheet tabs or open the full sheet list. Tap another
-cell while entering a formula to insert its address. Use **ƒx** to pick a
-function.
+The full extension and MIME list is in [packaging/formats.tsv](packaging/formats.tsv).
+**Custom text file** creates a UTF-8 file with an extension you choose.
+An existing text file keeps its encoding and byte-order mark when saved.
+Edits preserve line endings on unchanged text where they can be matched.
+**Open as text** lets you choose another encoding. Source search supports
+regular expressions, captured groups and a preview before replacing all.
 
-Open **Format** for text and cell styling or **Tools** for actions such
-as finding text, inserting content and managing sheets. Swipe down from
-the panel heading to close it. For PDFs, use **Place note** or
-**Note on selection**. Tap a note or open **PDF notes** to edit it.
+For a formula, tap a cell to insert its address. Touch and hold, then drag
+to insert a range. You can switch worksheet tabs while entering a formula
+and pick a reference on another sheet. Confirm the formula to write it to
+its original cell, or cancel to keep the original value.
 
-The source editor accepts UTF-8 text. Diagnostics flag Python
-syntax errors, unbalanced LaTeX delimiters and environments, and unclosed
-Markdown fences. Tap a diagnostic to jump to its line. Markdown preview
-renders locally and represents images by their alternative text.
+Use **Document options** to export or print. **Print** prepares a PDF from
+the current text and opens the Sailfish sharing sheet. Select **SeaPrint**
+if its share plugin is installed. PDF export supports a full
+document or a visual copy of a selected page range. A page or slide can
+also be saved as PNG. **Share after export** shares the generated file.
+**Save** checks whether the original changed on disk. **Save a copy**
+writes a separate file beside the original and keeps your edits open.
+**Recover drafts** in the library offers the latest available checkpoints.
+You can restore a draft, save it to a new file, or discard it.
 
-Tap the filename to rename it. **Save** checks for changes on disk before
-replacing the original. **Save a copy** creates a separate file beside the
-original and preserves pending edits in the editor. **Share** sends a file
-through Sailfish sharing. **Print** sends a print-ready PDF to an installed
-Sailfish print target.
+Diagnostics run locally for Python, JavaScript, TypeScript, TeX, Markdown,
+JSON, JSON with comments, YAML, TOML, XML and common configuration files.
+For large files the editor pauses syntax diagnostics. The file remains
+editable. The **Indent JSON** action changes whitespace outside strings and preserves
+key order, repeated keys and numeric literals in strict JSON.
+Markdown preview can include PNG, JPEG and GIF images from the document's
+folder. It skips remote images and HTML embedded in Markdown.
+
+See the [version history](CHANGELOG.md) and
+[numbered feature tracker](docs/OfficeFish-Feature-Tracker.md) for recent
+changes, open work and acceptance checks.
 
 ## Licence
 
