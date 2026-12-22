@@ -1,23 +1,34 @@
 #include "documentworker.h"
 #include "sourcefile.h"
+#include "formats.h"
+#include "delimited.h"
+#include "workbookcheck.h"
+#include "recovery.h"
 
 #include "Document.h"
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPdfWriter>
+#include <QPainter>
+#include <QPageLayout>
+#include <QPageSize>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cerrno>
@@ -29,23 +40,38 @@
 
 namespace {
 const QString EngineDir = QStringLiteral(OFFICEFISH_ENGINE_DIR);
-const QSet<QString> SourceFormats = {"py", "tex", "md", "markdown"};
-const QSet<QString> Formats = {"docx", "xlsx", "odt", "ods", "pdf", "xls", "doc", "txt", "rtf", "csv"};
-const QSet<QString> SheetFormats = {"xlsx", "ods", "xls", "csv"};
 const QSet<QString> CommonEdits = {
     "find", "replace", "endFind", "setFontName", "setFontSize", "setBold", "setItalic",
-    "setUnderline", "setStrikeout", "setTextColor"
+    "setUnderline", "setStrikeout", "setTextColor", "setAlign", "setRtl"
 };
 const QSet<QString> WordEdits = {
-    "setBaseline", "setHighlight", "setStyle", "setAlign", "setLineSpacing", "setList",
+    "setBaseline", "setHighlight", "setStyle", "setLineSpacing", "setList", "setCaps", "setSmallCaps",
+    "setParagraphSpacing", "setFirstLineIndent", "setParagraphShading", "setParagraphOption",
+    "setLetterSpacing", "changeLetterCase", "setLeftIndent", "setRightIndent",
     "clearFormatting", "indent", "insertTable", "tableAction", "insertBreak", "setTrackChanges",
-    "reviewAction", "gotoOutline"
+    "reviewAction", "setReviewMode", "gotoOutline", "setPageSetup",
+    "addFootnote", "addEndnote", "endNoteEditing", "addTableOfContents", "updateTableOfContents",
+    "setListPreset", "restartNumbering", "continueNumbering", "endHeaderFooter", "setHeaderFooterOption",
+    "insertPageNumber", "insertPageCount", "convertNotes", "gotoNote", "removeWordLink", "pasteFormatting", "setTableStyle"
 };
 const QSet<QString> SheetEdits = {
     "setCellFill", "setNumberFormatType", "setBorders", "setWrap", "changeDecimals", "clearCells",
     "insertCells", "deleteCells", "autoFitColumns", "freezePanes", "fillSelection",
-    "addSheet", "renameSheet", "deleteSheet", "selectCells"
+    "addSheet", "renameSheet", "deleteSheet", "selectCells", "setVerticalAlign", "setTextAngle",
+    "setColumnWidth", "setRowHeight", "hideRows", "hideColumns", "setCellStyle"
 };
+const QSet<QString> WordCommentEdits = {"addComment", "editComment", "replyComment", "resolveComment", "deleteComment", "gotoComment"};
+const QSet<QString> SlideEdits = {
+    "addSlide", "duplicateSlide", "moveSlide", "hideSlide", "deleteSlide", "setLayout", "setNotes",
+    "insertTextBox", "addSlideWithLayout"
+};
+const QSet<QString> SlideTextEdits = {"setBaseline", "setHighlight", "setLineSpacing", "setList",
+    "setCaps", "setSmallCaps", "clearFormatting", "indent", "setParagraphSpacing"};
+
+bool supportsWordComments(const QString &format)
+{
+    return format == "docx" || format == "odt" || format == "doc";
+}
 
 QByteArray fingerprint(const QString &path)
 {
@@ -71,6 +97,25 @@ QString run(eo::Document &document, const QString &method, const QVariantList &a
     return QString::fromUtf8(message.data(), int(message.size()));
 }
 
+QString insertPicture(eo::Document &engine, const QImage &image, const QString &workspace,
+                      const QVariantList &pdfPlacement = {})
+{
+    const QString folder = QDir::cleanPath(QString::fromStdString(engine.Execute(L"eoEngine.getImagesDirectory()")));
+    const QString root = QFileInfo(workspace).canonicalFilePath();
+    if (root.isEmpty() || !folder.startsWith(root + '/') || !QDir().mkpath(folder))
+        return QStringLiteral("The editor could not prepare a private image folder.");
+    const QString canonical = QFileInfo(folder).canonicalFilePath();
+    if (canonical != folder)
+        return QStringLiteral("The editor could not prepare a private image folder.");
+    const QString name = QStringLiteral("officefish-") + RecoveryStore::newId() + ".png";
+    QSaveFile file(QDir(canonical).filePath(name));
+    if (!file.open(QIODevice::WriteOnly) || !image.save(&file, "PNG") || !file.commit())
+        return QStringLiteral("The picture could not be written to the document workspace.");
+    return pdfPlacement.isEmpty()
+        ? run(engine, "insertImage", {name, image.width(), image.height()})
+        : run(engine, "placeImage", QVariantList{name, image.width(), image.height()} + pdfPlacement);
+}
+
 QJsonDocument engineJson(eo::Document &document, const wchar_t *expression)
 {
     const std::string json = document.Execute(expression);
@@ -83,15 +128,74 @@ bool supportedOutput(const QString &file, const QString &format)
     if (!output.open(QIODevice::ReadOnly))
         return false;
     const QByteArray header = output.read(8);
-    if (format == QStringLiteral("pdf"))
+    if (format == "pdf")
         return header.startsWith("%PDF-");
-    if (format == QStringLiteral("xls"))
-        return header == QByteArray::fromHex("d0cf11e0a1b11ae1");
-    if (format == "txt" || format == "csv")
+    if (format == "png")
+        return header == QByteArray::fromHex("89504e470d0a1a0a");
+    if (format == "csv" || format == "tsv" || format == "psv" || format == "txt" || format == "html")
         return true;
     if (format == "rtf")
         return header.startsWith("{\\rtf");
-    return header.startsWith(QByteArray("PK\x03\x04", 4));
+    const bool compound = header == QByteArray::fromHex("d0cf11e0a1b11ae1");
+    return format == "xls" ? compound
+        : ((format == "docx" || format == "xlsx" || format == "pptx") && compound)
+            || header.startsWith(QByteArrayLiteral("PK\x03\x04"));
+}
+
+QString engineOpenError(int status)
+{
+    // x2t returns the low byte of its documented file-conversion result.
+    switch (status) {
+    case 82: return QStringLiteral("This document's format is not supported.");
+    case 84: return QStringLiteral("The document could not be read. Check access to the file.");
+    case 85:
+    case 90: return QStringLiteral("This document uses unsupported access restrictions.");
+    case 86: return QStringLiteral("The document is damaged. Try another copy.");
+    case 88:
+    case 89: return QStringLiteral("The document parser needs different import settings or a valid file.");
+    case 93:
+    case 94:
+    case 96: return QStringLiteral("The document exceeds the converter's capacity for this format.");
+    case 1: return QStringLiteral("The converter could not recognise this document. It may be damaged.");
+    default: return QStringLiteral("Euro-Office could not parse the document.");
+    }
+}
+
+QString writeError(const QFileDevice &file)
+{
+    if (file.error() == QFileDevice::ResourceError)
+        return QStringLiteral("There is insufficient storage to write this file.");
+    if (file.error() == QFileDevice::PermissionsError)
+        return QStringLiteral("OfficeFish does not have permission to write here.");
+    return QStringLiteral("Could not write the file. %1").arg(file.errorString());
+}
+
+bool writeBytes(const QString &path, const QByteArray &bytes, QString *error)
+{
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            && file.write(bytes) == bytes.size() && file.flush())
+        return true;
+    *error = writeError(file);
+    return false;
+}
+
+bool readBytes(const QString &path, QByteArray *bytes, QString *error)
+{
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("Cannot read this file. %1").arg(input.errorString());
+        return false;
+    }
+    if (input.size() >= std::numeric_limits<int>::max()) {
+        *error = QStringLiteral("This file exceeds Qt 5's text buffer capacity.");
+        return false;
+    }
+    *bytes = input.readAll();
+    if (input.error() == QFile::NoError && input.atEnd())
+        return true;
+    *error = QStringLiteral("Could not read the entire file. %1").arg(input.errorString());
+    return false;
 }
 
 bool replaceOriginal(const QString &source, const QString &target, QByteArray &original, QString *message)
@@ -100,24 +204,25 @@ bool replaceOriginal(const QString &source, const QString &target, QByteArray &o
     QSaveFile output(target);
     output.setDirectWriteFallback(false);
     if (!file.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly)) {
-        *message = QStringLiteral("Cannot write in this folder.");
+        *message = !file.isOpen() ? file.errorString() : writeError(output);
         return false;
     }
     QCryptographicHash saved(QCryptographicHash::Sha256);
     while (!file.atEnd()) {
         const QByteArray bytes = file.read(128 * 1024);
         if (bytes.isEmpty() || output.write(bytes) != bytes.size()) {
-            *message = QStringLiteral("Could not write the complete file.");
+            *message = output.error() == QFileDevice::NoError ? file.errorString() : writeError(output);
             return false;
         }
         saved.addData(bytes);
     }
-    if (fingerprint(target) != original) {
+    const QFileInfo targetInfo(target);
+    if (targetInfo.isSymLink() || targetInfo.canonicalFilePath() != target || fingerprint(target) != original) {
         *message = QStringLiteral("The original changed on disk. Use Save a copy.");
         return false;
     }
     if (!output.commit()) {
-        *message = QStringLiteral("Could not replace the original. %1").arg(output.errorString());
+        *message = writeError(output);
         return false;
     }
     // Track the bytes we wrote even if another process replaces the file just after commit.
@@ -131,8 +236,13 @@ bool writeNewFile(const QString &source, const QString &target, QString *message
     const QFileInfo file(target);
     QTemporaryDir staging(file.dir().filePath(QStringLiteral(".officefish-XXXXXX")));
     const QString staged = QDir(staging.path()).filePath(QStringLiteral("document"));
-    if (!staging.isValid() || !QFile::copy(source, staged)) {
-        *message = QStringLiteral("Could not create a copy in this folder.");
+    if (!staging.isValid()) {
+        *message = QStringLiteral("Could not prepare this destination. %1").arg(staging.errorString());
+        return false;
+    }
+    QFile input(source);
+    if (!input.copy(staged)) {
+        *message = writeError(input);
         return false;
     }
     const QByteArray from = QFile::encodeName(staged);
@@ -144,7 +254,9 @@ bool writeNewFile(const QString &source, const QString &target, QString *message
     const int error = errno;
     if (error != ENOSYS && error != EINVAL && error != EOPNOTSUPP) {
         *message = error == EEXIST ? QStringLiteral("A file with that name already exists.")
-                                   : QStringLiteral("Could not move the copy into this folder.");
+                 : error == ENOSPC || error == EDQUOT ? QStringLiteral("There is insufficient storage to write this file.")
+                 : error == EACCES || error == EROFS ? QStringLiteral("OfficeFish does not have permission to write here.")
+                 : QStringLiteral("Could not move the copy into this folder.");
         return false;
     }
 #endif
@@ -197,11 +309,26 @@ struct DocumentWorker::Session {
     bool pendingWrite = false;
     std::unique_ptr<eo::Document> engine;
     std::unique_ptr<SourceFile> source;
+    std::unique_ptr<DelimitedFile> delimited;
     std::unique_ptr<QTemporaryDir> workspace;
     QTimer *layoutTimer = nullptr;
+    QTimer *recoveryTimer = nullptr;
+    QString recoveryId;
+    QVariantMap recoveryOptions;
+    bool recoveryPending = false;
+    bool recoveryFailed = false;
+    bool recoveryStored = false;
+    bool recovered = false;
     QString path;
     QString format;
     QString kind;
+    QString formatId;
+    QString saveFormat;
+    QString sourceGrammarOverride;
+    bool readOnly = false;
+    bool protectedFile = false;
+    bool mislabelled = false;
+    QVariantList slides;
     QByteArray original;
     QVariantMap geometry;
     QVariantMap state;
@@ -213,19 +340,34 @@ struct DocumentWorker::Session {
 DocumentWorker::DocumentWorker(QObject *parent) : QObject(parent), session_(new Session) {}
 DocumentWorker::~DocumentWorker() = default;
 
-void DocumentWorker::open(const QString &path)
+void DocumentWorker::open(const QString &path, const QVariantMap &options, const QString &password)
 {
-    const QString format = QFileInfo(path).suffix().toLower();
-    const bool nativeSource = SourceFormats.contains(format);
-    if (!nativeSource && !Formats.contains(format)) {
-        fail(QStringLiteral("Choose a supported local document."));
+    const QString recoveryId = options.value("recoveryId").toString();
+    const auto draft = RecoveryStore(RecoveryStore::directory()).entry(recoveryId);
+    if (!recoveryId.isEmpty() && !draft.valid()) {
+        fail(QStringLiteral("The recovery draft is missing or incomplete."));
         return;
     }
-    const QString canonical = QFileInfo(path).canonicalFilePath();
-    if (!QFileInfo(canonical).isFile()) {
-        fail(QStringLiteral("The selected file cannot be read."));
+    const QString actual = draft.valid() ? draft.snapshot : QFileInfo(path).canonicalFilePath();
+    const QString canonical = draft.valid() ? draft.original : actual;
+    if (!QFileInfo(actual).isFile()) {
+        fail(QStringLiteral("The selected file was moved, deleted or cannot be read."));
         return;
     }
+    const auto importOptions = draft.valid() ? draft.options : options;
+    const QString suffix = QFileInfo(canonical).suffix().toLower();
+    const auto named = formatForSuffix(suffix);
+    const bool forceText = importOptions.value("asText").toBool();
+    QString error;
+    auto detected = forceText ? (named.source() ? named : formatForSuffix("txt"))
+                              : detectFormat(actual, &error);
+    if (!detected.valid()) {
+        fail(error);
+        return;
+    }
+    const QString format = detected.source() || detected.delimited() || (named.id == detected.id && !suffix.isEmpty())
+        ? suffix : detected.id;
+    const bool mislabelled = !forceText && !detected.source() && !detected.extensions.contains(suffix);
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (cache.isEmpty() || !QDir().mkpath(cache)) {
         fail(QStringLiteral("OfficeFish could not prepare its private workspace."));
@@ -233,44 +375,91 @@ void DocumentWorker::open(const QString &path)
     }
     auto workspace = std::make_unique<QTemporaryDir>(cache + "/document-XXXXXX");
     if (!workspace->isValid()) {
-        fail(QStringLiteral("OfficeFish could not create a document workspace."));
+        fail(QStringLiteral("OfficeFish could not create a document workspace. %1").arg(workspace->errorString()));
         return;
     }
-    if (nativeSource) {
-        QFile input(canonical);
-        if (!input.open(QIODevice::ReadOnly)) {
-            fail(QStringLiteral("The selected source file cannot be read."));
+
+    auto source = detected.source() ? std::make_unique<SourceFile>() : nullptr;
+    auto table = detected.delimited() ? std::make_unique<DelimitedFile>() : nullptr;
+    QByteArray original;
+    QString inputPath = actual;
+    eo::TextOptions textOptions;
+    if (source || table) {
+        QByteArray bytes;
+        if (!readBytes(actual, &bytes, &error)) {
+            fail(error);
             return;
         }
-        // Qt 5 uses int lengths for byte arrays and text decoding.
-        if (input.size() >= std::numeric_limits<int>::max()) {
-            fail(QStringLiteral("This source file exceeds Qt 5's text buffer capacity."));
+        original = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+        const QByteArray codec = importOptions.value("encoding").toByteArray();
+        if (source) {
+            if (!source->load(bytes, codec)) {
+                fail(QStringLiteral("Cannot decode this file as text. Choose its encoding in Open as text."));
+                return;
+            }
+            source->analyse(detected.id, canonical, importOptions.value("sourceGrammar").toString());
+        } else {
+            TableRows rows;
+            QChar delimiter = dialectCharacter(importOptions, "delimiter");
+            if (delimiter.isNull() && detected.id == "tsv")
+                delimiter = '\t';
+            if (delimiter.isNull() && detected.id == "psv")
+                delimiter = '|';
+            inputPath = QDir(workspace->path()).filePath("input.csv");
+            if (!table->load(bytes, codec, delimiter, dialectCharacter(importOptions, "decimal"), &rows, &error)
+                    || !writeBytes(inputPath, table->engineCsv(rows), &error)) {
+                fail(error);
+                return;
+            }
+            textOptions.encoding = eo::TextFile::UTF8;
+            textOptions.delimiter = eo::TextFile::COMMA;
+        }
+    } else {
+        original = fingerprint(actual);
+        if (original.isEmpty()) {
+            fail(QStringLiteral("OfficeFish could not read the complete document."));
             return;
         }
-        const QByteArray bytes = input.readAll();
-        if (input.error() != QFile::NoError || !input.atEnd()) {
-            fail(QStringLiteral("Could not read the entire source file."));
-            return;
+        if (mislabelled && !draft.valid()) {
+            inputPath = QDir(workspace->path()).filePath("input." + detected.id);
+            if (!QFile::copy(canonical, inputPath)) {
+                fail(QStringLiteral("Could not prepare a copy of the mislabelled document."));
+                return;
+            }
         }
-        auto source = std::make_unique<SourceFile>();
-        if (!source->load(bytes)) {
-            fail(QStringLiteral("Choose a valid UTF-8 source file without NUL characters."));
-            return;
-        }
-        source->analyse(format);
-        session_->source = std::move(source);
+    }
+
+    auto setSession = [&] {
         session_->workspace = std::move(workspace);
         session_->path = canonical;
         session_->format = format;
-        session_->kind = "source";
-        session_->original = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+        session_->formatId = detected.id;
+        session_->kind = detected.delimited() ? QStringLiteral("sheet") : detected.kind;
+        session_->saveFormat = detected.source() || detected.delimited() ? suffix : detected.save;
+        session_->readOnly = !password.isEmpty() && detected.kind == "pdf";
+        session_->protectedFile = !password.isEmpty();
+        session_->sourceGrammarOverride = importOptions.value("sourceGrammar").toString();
+        session_->mislabelled = mislabelled || importOptions.value("recoveryEncodingChanged").toBool();
+        session_->original = draft.valid() ? draft.originalDigest : original;
+        session_->recoveryId = draft.valid() ? recoveryId : RecoveryStore::newId();
+        session_->recoveryOptions = importOptions;
+        session_->recoveryPending = false;
+        session_->recoveryFailed = false;
+        session_->recoveryStored = draft.valid();
+        session_->recovered = draft.valid();
+        session_->page = 0;
+        session_->pendingWrite = draft.valid();
+        session_->geometry.clear();
+        session_->tools.clear();
+        session_->slides.clear();
+        session_->pageSizes.clear();
+    };
+
+    if (source) {
+        setSession();
+        session_->source = std::move(source);
         refresh(true);
         emit operationFinished({}, false);
-        return;
-    }
-    const QByteArray original = fingerprint(canonical);
-    if (original.isEmpty()) {
-        fail(QStringLiteral("The selected file cannot be read."));
         return;
     }
     if (!session_->layoutTimer) {
@@ -297,18 +486,22 @@ void DocumentWorker::open(const QString &path)
     session_->layoutTimer->stop();
     session_->engine.reset();
     session_->source.reset();
+    session_->delimited.reset();
     session_->workspace.reset();
     auto engine = std::make_unique<eo::Document>();
-    const int status = engine->Open(canonical.toStdWString(), workspace->path().toStdWString(),
-                                    std::wstring(), eo::TextOptions(), QStringLiteral("en").toStdWString());
+    const int status = engine->Open(inputPath.toStdWString(), workspace->path().toStdWString(),
+                                    password.toStdWString(), textOptions, L"en-GB");
     if (status != 0) {
-        emit stateChanged({}, true);
-        fail(status == eo::Document::ERROR_PASSWORD
-             ? QStringLiteral("This document requires a password to open.")
-             : QStringLiteral("Euro-Office could not open the document (%1).").arg(status));
+        if (status == eo::Document::ERROR_PASSWORD) {
+            emit operationFinished({}, true);
+            emit passwordNeeded(path, !password.isEmpty());
+        } else {
+            qWarning("OfficeFish open failed for %s with engine result %d", qPrintable(detected.id), status);
+            fail(QStringLiteral("%1 (engine code %2)").arg(engineOpenError(status)).arg(status));
+        }
         return;
     }
-    if (format == "pdf" && engine->Execute(L"eoEngine.kind") == "pdf") {
+    if (detected.kind == "pdf" && engine->Execute(L"eoEngine.kind") == "pdf") {
         QFile bridge(QStringLiteral(":/officefish/pdf-notes.js"));
         if (!bridge.open(QIODevice::ReadOnly)
                 || engine->Execute((QString::fromUtf8(bridge.readAll())
@@ -320,32 +513,49 @@ void DocumentWorker::open(const QString &path)
         }
         run(*engine, "setCommentUser", {"officefish", "OfficeFish"});
     }
+    setSession();
     session_->engine = std::move(engine);
-    session_->workspace = std::move(workspace);
-    session_->path = canonical;
-    session_->format = format;
-    session_->kind = SheetFormats.contains(format) ? "sheet"
-        : format == "pdf" && session_->engine->Execute(L"eoEngine.kind") == "pdf" ? "pdf" : "word";
-    session_->original = original;
-    session_->page = 0;
-    session_->pendingWrite = false;
-    session_->geometry.clear();
-    session_->tools.clear();
-    session_->pageSizes.clear();
-    refresh(true);
-    emit operationFinished({}, false);
+    session_->delimited = std::move(table);
+    if (session_->kind == "slide")
+        session_->slides = engineJson(*session_->engine, L"eoEngine.getSlides()").array().toVariantList();
+    if (session_->kind == "pdf" && session_->engine->Execute(L"eoEngine.kind") != "pdf")
+        session_->kind = "word"; // The engine exposes its editable PDF forms as word documents.
+    if (!refresh(true)) {
+        session_->engine.reset();
+        session_->workspace.reset();
+        fail(QStringLiteral("The document opened but its layout could not be read."));
+        return;
+    }
+    QString message;
+    if (mislabelled)
+        message = QStringLiteral("Opened as %1. Use Export or Save a copy to keep the correct extension.").arg(detected.id.toUpper());
+    else if (detected.id == "rtf")
+        message = QStringLiteral("RTF keeps basic formatting. Export to DOCX or ODT for richer editing.");
+    else if (session_->readOnly && detected.kind == "pdf")
+        message = QStringLiteral("This protected PDF is open for reading.");
+    emit operationFinished(message, false);
 }
 
-void DocumentWorker::close()
+void DocumentWorker::close(bool discard)
 {
     if (session_->layoutTimer)
         session_->layoutTimer->stop();
+    if (session_->recoveryTimer)
+        session_->recoveryTimer->stop();
+    if (discard || !session_->state.value("modified").toBool())
+        clearRecovery();
+    else
+        checkpointRecovery();
+    session_->recoveryId.clear();
+    session_->recoveryPending = false;
     session_->engine.reset();
     session_->source.reset();
+    session_->delimited.reset();
     session_->workspace.reset();
     session_->state.clear();
     session_->geometry.clear();
     session_->tools.clear();
+    session_->slides.clear();
     session_->pageSizes.clear();
     session_->pendingWrite = false;
     emit stateChanged({}, true);
@@ -354,16 +564,136 @@ void DocumentWorker::close()
 
 void DocumentWorker::shutdown()
 {
-    close();
+    close(false);
     if (session_->initialized) {
         eo::Document::Dispose();
         session_->initialized = false;
     }
 }
 
+void DocumentWorker::copyRecovery(const QString &id, const QString &target)
+{
+    const auto draft = RecoveryStore(RecoveryStore::directory()).entry(id);
+    QString error;
+    if (!draft.valid() || QFileInfo(target).suffix().toLower() != draft.format) {
+        fail(QStringLiteral("The recovery draft or destination format is unavailable."));
+        return;
+    }
+    if (!writeNewFile(draft.snapshot, target, &error)) {
+        fail(error);
+        return;
+    }
+    emit operationFinished(QStringLiteral("Saved a copy of the recovery draft."), false);
+    emit fileSaved(target);
+}
+
 void DocumentWorker::fail(const QString &message)
 {
     emit operationFinished(message, true);
+}
+
+void DocumentWorker::scheduleRecovery()
+{
+    if (!session_->workspace || session_->readOnly || session_->recoveryId.isEmpty())
+        return;
+    if (!session_->state.value("modified").toBool()) {
+        if (session_->recoveryStored)
+            clearRecovery();
+        return;
+    }
+    session_->recoveryPending = true;
+    if (!session_->recoveryTimer) {
+        session_->recoveryTimer = new QTimer(this);
+        session_->recoveryTimer->setSingleShot(true);
+        session_->recoveryTimer->setInterval(1600);
+        connect(session_->recoveryTimer, &QTimer::timeout, this, &DocumentWorker::checkpointRecovery);
+    }
+    if (!session_->recoveryTimer->isActive())
+        session_->recoveryTimer->start();
+}
+
+void DocumentWorker::checkpointRecovery()
+{
+    if (!session_->recoveryPending || !session_->workspace || !session_->state.value("modified").toBool())
+        return;
+    QString format = session_->source ? session_->formatId : session_->delimited ? session_->formatId : session_->saveFormat;
+    // Keep an editable copy even if the current workbook exceeds legacy XLS limits.
+    if (format == "xls")
+        format = "xlsx";
+    const bool encryptedOutput = format == "docx" || format == "xlsx" || format == "pptx";
+    if (session_->protectedFile && !encryptedOutput) {
+        if (!session_->recoveryFailed)
+            emit backgroundError(QStringLiteral("Recovery cannot keep this document's protection. Save your changes explicitly."));
+        session_->recoveryFailed = true;
+        return;
+    }
+    QTemporaryDir staging(QDir(session_->workspace->path()).filePath("recovery-XXXXXX"));
+    if (!staging.isValid()) {
+        if (!session_->recoveryFailed)
+            emit backgroundError(QStringLiteral("Could not prepare an unsaved recovery draft."));
+        session_->recoveryFailed = true;
+        return;
+    }
+
+    const QString output = QDir(staging.path()).filePath(QStringLiteral("draft.") + format);
+    QVariantMap options = session_->recoveryOptions;
+    options.insert("sourceGrammar", session_->sourceGrammarOverride);
+    QString error;
+    bool written = false;
+    if (session_->source) {
+        QByteArray bytes;
+        options.insert("asText", true);
+        if (session_->source->bytes(&bytes)) {
+            options.insert("encoding", QString::fromLatin1(session_->source->encoding.name));
+        } else {
+            bytes = session_->source->text.toUtf8();
+            options.insert("encoding", QStringLiteral("UTF-8"));
+            options.insert("recoveryEncodingChanged", true);
+        }
+        written = writeBytes(output, bytes, &error);
+    } else if (session_->engine) {
+        // The engine normally marks exports saved. A checkpoint leaves its undo and
+        // dirty markers attached to the last explicit save instead.
+        const auto hooked = session_->engine->Execute(L"eoEngine.officeFishAfterSave = eoEngine.afterSave; "
+            L"eoEngine.afterSave = function () { eoEngine.officeFishAfterSave(false); }; 'ready';");
+        if (hooked == "ready") {
+            const bool wasPending = session_->pendingWrite;
+            written = buildOutput(output, format, -1, -1, &error, bool(session_->delimited));
+            session_->pendingWrite = wasPending;
+            session_->engine->Execute(L"eoEngine.afterSave = eoEngine.officeFishAfterSave; delete eoEngine.officeFishAfterSave;");
+        }
+        if (written && session_->protectedFile) {
+            QFile encrypted(output);
+            written = encrypted.open(QIODevice::ReadOnly)
+                && encrypted.read(8) == QByteArray::fromHex("d0cf11e0a1b11ae1");
+        }
+    }
+    const RecoveryEntry draft{session_->recoveryId, session_->path, format, {}, session_->original, options, {}};
+    if (!written || !RecoveryStore(RecoveryStore::directory()).save(draft, output)) {
+        if (!session_->recoveryFailed)
+            emit backgroundError(QStringLiteral("Could not update the recovery draft. Save your changes explicitly."));
+        session_->recoveryFailed = true;
+        return;
+    }
+    session_->recoveryPending = false;
+    session_->recoveryFailed = false;
+    session_->recoveryStored = true;
+    emit recoveryChanged();
+}
+
+void DocumentWorker::clearRecovery()
+{
+    if (session_->recoveryTimer)
+        session_->recoveryTimer->stop();
+    session_->recoveryPending = false;
+    if (session_->recoveryStored) {
+        if (!RecoveryStore(RecoveryStore::directory()).discard(session_->recoveryId)) {
+            emit backgroundError(QStringLiteral("Could not remove the saved recovery draft."));
+            return;
+        }
+        session_->recoveryStored = false;
+        emit recoveryChanged();
+    }
 }
 
 bool DocumentWorker::refresh(bool redraw, bool followSelection)
@@ -374,10 +704,17 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
         session_->state = {
             {"name", file.fileName()}, {"path", session_->path},
             {"sessionId", session_->workspace->path()},
-            {"kind", "source"}, {"format", session_->format}, {"saveFormat", session_->format},
-            {"suggestedCopyName", file.completeBaseName() + "-edited." + session_->format},
+            {"kind", "source"}, {"format", session_->format}, {"formatId", session_->formatId},
+            {"saveFormat", session_->saveFormat}, {"encoding", QString::fromLatin1(source.encoding.name)},
+            {"recovered", session_->recovered},
+            {"mimeType", formatForSuffix(session_->formatId).mimeTypes.value(0)},
+            {"suggestedCopyName", file.completeBaseName() + "-edited" +
+                (session_->saveFormat.isEmpty() ? QString() : "." + session_->saveFormat)},
             {"sourceText", source.text}, {"sourcePreview", source.preview}, {"sourceIssues", source.issues},
-            {"modified", source.modified()}
+            {"sourceStructure", source.structure}, {"sourceGrammarOverride", session_->sourceGrammarOverride},
+            {"sourceGrammar", session_->sourceGrammarOverride.isEmpty()
+                ? sourceGrammar(session_->formatId, session_->path, source.text) : session_->sourceGrammarOverride},
+            {"modified", source.modified() || session_->pendingWrite}
         };
         emit stateChanged(session_->state, redraw);
         return true;
@@ -434,7 +771,7 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
     }
 
     const QFileInfo file(session_->path);
-    const QString saveFormat = session_->format == "doc" ? "docx" : session_->format;
+    const QString saveFormat = session_->saveFormat;
     const QVariantMap buttons = state.value("interface").toMap();
     const QVariantMap pdf = state.value("pdf").toMap();
     const QVariantMap cellFormat = sheet.value("cellFormat").toMap();
@@ -454,28 +791,49 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
     session_->state = {
         {"name", file.fileName()}, {"path", session_->path},
         {"sessionId", session_->workspace->path()},
-        {"kind", session_->kind}, {"format", session_->format},
+        {"kind", session_->kind}, {"format", session_->format}, {"formatId", session_->formatId},
+        {"readOnly", session_->readOnly}, {"protectedFile", session_->protectedFile},
+        {"recovered", session_->recovered},
+        {"copyRequired", session_->mislabelled || session_->formatId == "doc" || session_->formatId == "ppt"},
+        {"slides", session_->slides}, {"delimited", bool(session_->delimited)},
         {"suggestedCopyName", file.completeBaseName() + "-edited." + saveFormat},
-        {"saveFormat", saveFormat}, {"modified", session_->pendingWrite || state.value("modified").toBool()},
+        {"saveFormat", saveFormat}, {"mimeType", formatForSuffix(session_->formatId).mimeTypes.value(0)}, {"modified", session_->pendingWrite || state.value("modified").toBool()},
         {"page", session_->page}, {"pageCount", count}, {"pageSizes", session_->pageSizes},
+        {"mobileView", state.value("mobileView").toBool()},
         {"widthMm", size.width()}, {"heightMm", size.height()}, {"cursor", state.value("cursor")},
         {"selection", state.value("selection")}, {"selectedCell", selectedCell},
         {"column", col}, {"row", row}, {"columnEdges", cols}, {"rowEdges", rows},
+        {"frozenColumn", sheet.value("frozenCol").toInt()}, {"frozenRow", sheet.value("frozenRow").toInt()},
         {"sheetName", sheetName}, {"cellText", sheet.value("text")},
+        {"sheetRange", QVariantList{firstCol, firstRow, lastCol, lastRow}},
         {"cellAddress", sheet.contains("col") && sheet.contains("row") ? cellAddress(col, row) : QString()},
         {"sheets", sheets}, {"activeSheet", activeSheet},
+        {"drawings", state.value("drawings")}, {"sheetObjects", sheet.value("objects")}, {"chart", state.value("chart")},
         {"pdfTextBox", pdf.value("textBox").toBool()},
+        {"pdfField", pdf.value("activeField")}, {"pdfChoice", pdf.value("field")},
+        {"pdfDrawing", pdf.value("drawing")}, {"pdfAnnotation", pdf.value("annotation")},
         {"pdfTextSelected", pdf.value("textSelected").toBool()},
         {"pdfNoteId", pdf.value("annotation").toMap().value("id").toString()},
         {"notes", session_->kind == "pdf"
-                      ? engineJson(engine, L"eoEngine.getComments()").array().toVariantList() : QVariantList()},
+                      ? QVariant(engineJson(engine, L"eoEngine.getComments()").array().toVariantList())
+                      : session_->tools.value("comments")},
+        {"wordComments", supportsWordComments(session_->formatId)},
         {"formatting", formatting}, {"details", session_->tools},
-        {"structure", state.value("structure")}, {"search", state.value("search")},
+        {"structure", state.value("structure")}, {"search", state.value("search")}, {"link", state.value("link")},
         {"canUndo", buttons.value("CanUndo").toBool()}, {"canRedo", buttons.value("CanRedo").toBool()}
     };
     redraw = redraw || state.value("layoutChanged").toBool()
         || !state.value("dirtyPages").toMap().isEmpty();
     emit stateChanged(session_->state, redraw);
+    if (session_->kind == "pdf" || session_->kind == "word") {
+        const auto place = state.value("navigate").toMap();
+        const int index = place.value("page", -1).toInt();
+        if (index >= 0 && index < count)
+            emit viewNavigation(index, place.value("x").toDouble(), place.value("y").toDouble(), place.value("link").toBool());
+    }
+    const QString link = state.value("openUrl").toString();
+    if (!link.isEmpty())
+        emit externalLink(link);
     if (state.value("layoutPending").toBool() && !session_->layoutTimer->isActive())
         session_->layoutTimer->start();
     return state.value("error").toString().isEmpty();
@@ -487,6 +845,18 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         emit operationFinished({}, false);
         return;
     }
+    if (session_->source && command == "sourceGrammar" && args.size() == 1) {
+        const QString grammar = args.first().toString();
+        if (!validSourceGrammar(grammar)) {
+            fail(QStringLiteral("Choose an available syntax."));
+            return;
+        }
+        session_->sourceGrammarOverride = grammar;
+        session_->source->analyse(session_->formatId, session_->path, grammar);
+        refresh();
+        emit operationFinished({}, false);
+        return;
+    }
     if (session_->source && command == "sourceText" && args.size() == 1) {
         const QString text = args.first().toString();
         if (text.contains(QChar(0))) {
@@ -495,8 +865,9 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         }
         if (session_->source->text != text) {
             session_->source->text = text;
-            session_->source->analyse(session_->format);
+            session_->source->analyse(session_->formatId, session_->path, session_->sourceGrammarOverride);
             refresh();
+            scheduleRecovery();
         }
         emit operationFinished({}, false);
         return;
@@ -507,6 +878,13 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
     }
     eo::Document &engine = *session_->engine;
     int page = session_->page;
+    const bool readCommand = command == "point" || command == "select" || command == "copyText"
+        || command == "pdfFind" || command == "pdfOutline" || command == "pdfLinkAt" || command == "pdfFields"
+        || command == "pdfSelectView" || command == "endFind";
+    if (session_->readOnly && !readCommand) {
+        fail(QStringLiteral("This document is open for viewing."));
+        return;
+    }
     QString error;
     bool redraw = false;
     if ((command == "point" || command == "select") && args.size() >= 3) {
@@ -536,7 +914,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                 error = run(engine, "mouse", {2, page, x, y, count, false, false});
         }
     } else if (command == "typeText" && args.size() == 1
-               && (session_->kind == "word" || session_->state.value("pdfTextBox").toBool())) {
+               && (session_->kind == "word" || session_->kind == "slide" || session_->state.value("pdfTextBox").toBool()
+                   || session_->state.value("pdfField").toMap().value("text").toBool())) {
         const QString textCommand = session_->kind == "pdf" ? "commitText" : "enterText";
         QString text = args.first().toString();
         text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
@@ -550,17 +929,77 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         }
         redraw = true;
     } else if (command == "inputKey" && args.size() == 3
-               && (session_->kind == "word" || session_->state.value("pdfTextBox").toBool())) {
+               && (session_->kind == "word" || session_->kind == "slide" || session_->state.value("pdfTextBox").toBool()
+                   || session_->state.value("pdfField").toMap().value("text").toBool())) {
         error = run(engine, "keyDown", args);
         redraw = true;
-    } else if (command == "cell" && args.size() == 3 && session_->kind == "sheet") {
+    } else if (command == "cell" && args.size() == 4 && session_->kind == "sheet") {
         const int col = args.at(1).toInt(), row = args.at(2).toInt();
-        error = run(engine, "selectCells", {col, row, col, row});
+        const int shown = session_->state.value("activeSheet", -1).toInt();
+        const int owner = args.at(3).toInt();
+        if (owner >= 0 && owner != shown)
+            error = run(engine, "setActiveSheet", {owner});
+        if (error.isEmpty())
+            error = run(engine, "selectCells", {col, row, col, row});
         if (error.isEmpty())
             error = run(engine, "setCellText", {args.first()});
+        if (owner >= 0 && shown >= 0 && shown != owner) {
+            const QString restore = run(engine, "setActiveSheet", {shown});
+            if (error.isEmpty() && !restore.isEmpty())
+                emit backgroundError(QStringLiteral("The value was entered but the previous sheet could not be restored."));
+        }
         redraw = true;
     } else if (command == "sheet" && args.size() == 1 && session_->kind == "sheet") {
         error = run(engine, "setActiveSheet", args);
+        redraw = true;
+    } else if (command == "restoreSheet" && args.size() == 2 && session_->kind == "sheet") {
+        const auto sheets = session_->state.value("sheets").toList();
+        const int index = args.first().toInt();
+        if (index >= 0 && index < sheets.size() && !sheets.at(index).toMap().value("hidden").toBool()) {
+            if (index != session_->state.value("activeSheet").toInt())
+                error = run(engine, "setActiveSheet", {index});
+            const auto selection = args.last().toList();
+            if (error.isEmpty() && selection.size() == 4) {
+                const int c1 = selection.at(0).toInt(), r1 = selection.at(1).toInt();
+                const int c2 = selection.at(2).toInt(), r2 = selection.at(3).toInt();
+                if (c1 >= 0 && c1 <= c2 && c2 < 16384 && r1 >= 0 && r1 <= r2 && r2 < 1048576)
+                    error = run(engine, "selectCells", {c1, r1, c2, r2});
+            }
+        }
+        redraw = true;
+    } else if ((command == "moveSheet" || command == "hideSheet" || command == "showSheet")
+               && session_->kind == "sheet" && !session_->delimited) {
+        const auto sheets = session_->state.value("sheets").toList();
+        const int active = session_->state.value("activeSheet", -1).toInt();
+        const int index = args.value(0, -1).toInt();
+        const auto visible = std::count_if(sheets.cbegin(), sheets.cend(),
+            [](const QVariant &sheet) { return !sheet.toMap().value("hidden").toBool(); });
+        if (active < 0 || (command == "hideSheet" && visible < 2)
+                || (command == "moveSheet" && (index < 0 || index > sheets.size() || index == active))
+                || (command == "showSheet" && (index < 0 || index >= sheets.size()
+                    || !sheets.at(index).toMap().value("hidden").toBool()))) {
+            fail(QStringLiteral("Choose an available sheet action. At least one sheet must remain visible."));
+            return;
+        }
+        error = run(engine, command, command == "hideSheet" ? QVariantList{} : QVariantList{index});
+        redraw = true;
+    } else if (command == "duplicateSheet" && session_->kind == "sheet" && !session_->delimited && args.size() == 1) {
+        const QString name = args.first().toString().trimmed();
+        const auto sheets = session_->state.value("sheets").toList();
+        const bool duplicate = std::any_of(sheets.cbegin(), sheets.cend(), [&name](const QVariant &entry) {
+            return entry.toMap().value("name").toString().compare(name, Qt::CaseInsensitive) == 0;
+        });
+        if (name.isEmpty() || name.size() > 31 || duplicate || name.contains(QRegularExpression(R"([\\/?*:\[\]])"))
+                || name.startsWith('\'') || name.endsWith('\'')) {
+            fail(QStringLiteral("Choose a valid and unused worksheet name."));
+            return;
+        }
+        error = run(engine, command, {name});
+        redraw = true;
+    } else if (command == "setSheetTabColour" && session_->kind == "sheet" && !session_->delimited && args.size() == 1) {
+        const QString colour = args.first().toString();
+        if (colour.isEmpty() || (colour.size() == 6 && QColor('#' + colour).isValid()))
+            error = run(engine, command, args);
         redraw = true;
     } else if (command == "noteSelection" && args.size() == 1 && session_->kind == "pdf") {
         error = run(engine, "officeFishAddNote", args);
@@ -574,6 +1013,13 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
     } else if (command == "deleteNote" && args.size() == 1 && session_->kind == "pdf") {
         error = run(engine, "officeFishDeleteNote", args);
         redraw = true;
+    } else if (supportsWordComments(session_->formatId) && (command == "comments" || WordCommentEdits.contains(command))) {
+        if (command != "comments") {
+            run(engine, "setCommentUser", {"officefish", "OfficeFish"});
+            error = run(engine, command, args);
+            redraw = true;
+        }
+        session_->tools.insert("comments", engineJson(engine, L"eoEngine.getComments()").array().toVariantList());
     } else if (command == "pdfPage" && session_->kind == "pdf") {
         page = args.value(0, page).toInt();
         if (page < 0 || page >= engine.GetPageCount()) {
@@ -592,6 +1038,166 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
     } else if (command == "highlight" && session_->kind == "pdf") {
         error = run(engine, "markup", {"highlight", "FFEB3B"});
         redraw = true;
+    } else if ((command == "objectDrag" && args.size() == 6) || (command == "selectSheetObject" && args.size() == 5)) {
+        const int index = args.first().toInt();
+        const auto size = session_->pageSizes.value(index).toSizeF();
+        const auto from = QPointF(args.at(1).toDouble(), args.at(2).toDouble());
+        const auto to = QPointF(args.at(3).toDouble(), args.at(4).toDouble());
+        const QRectF bounds(QPointF(0, 0), size);
+        const bool sheet = session_->kind == "sheet";
+        const bool move = command == "objectDrag";
+        const bool keepRatio = move && args.at(5).toBool();
+        if (size.isEmpty() || !bounds.contains(from) || !bounds.contains(to)
+                || (!move && !sheet) || (move && session_->state.value("drawings").toList().isEmpty())) {
+            fail(QStringLiteral("Select an object and drag a handle within its page."));
+            return;
+        }
+        auto sendMouse = [&](int type, const QPointF &point) {
+            const bool constrain = type != 0 && keepRatio;
+            return sheet ? run(engine, "mouseDrawing", {type, point.x(), point.y(), 1, false, constrain})
+                         : run(engine, "mouse", {type, index, point.x(), point.y(), 1, false, constrain});
+        };
+        error = sendMouse(0, from);
+        if (error.isEmpty()) {
+            const QString movement = move ? sendMouse(1, to) : QString();
+            const QString release = sendMouse(2, to);
+            error = movement.isEmpty() ? release : movement;
+        }
+        redraw = true;
+    } else if ((command == "insertShape" || command == "insertChartByName" || command == "changeChartByName"
+                || command == "setChartTitles" || command == "setChartRange")
+               && session_->kind != "pdf" && !session_->delimited) {
+        if (session_->kind == "slide" && (command == "insertShape" || command == "insertChartByName")) {
+            const int index = args.value(1, page).toInt();
+            if (index >= 0 && index < engine.GetPageCount())
+                error = run(engine, "gotoSlide", {index});
+        }
+        if (error.isEmpty())
+            error = run(engine, command == "setChartRange" ? "setChartRangeChecked" : command, args);
+        redraw = true;
+    } else if (command == "placeSignature" && session_->kind == "pdf" && args.size() == 4) {
+        const int index = args.first().toInt();
+        const auto size = session_->pageSizes.value(index).toSizeF();
+        const double x = args.at(1).toDouble(), y = args.at(2).toDouble();
+        const QByteArray uri = args.at(3).toByteArray();
+        const QByteArray prefix("data:image/png;base64,");
+        QImage signature;
+        if (uri.size() <= 2 * 1024 * 1024 && uri.startsWith(prefix))
+            signature.loadFromData(QByteArray::fromBase64(uri.mid(prefix.size())), "PNG");
+        if (signature.isNull() || size.isEmpty() || !(x >= 0 && x < size.width() && y >= 0 && y < size.height())) {
+            fail(QStringLiteral("Draw a signature and choose a point inside the page."));
+            return;
+        }
+        const double aspect = double(signature.height()) / signature.width();
+        const double width = std::min({55.0, size.width(), size.height() / aspect});
+        const double height = width * aspect;
+        error = insertPicture(engine, signature, session_->workspace->path(),
+            {index, std::min(x, size.width() - width), std::min(y, size.height() - height), width, height});
+        redraw = true;
+    } else if (command == "insertPicture" && args.size() == 2
+               && (session_->kind == "word" || session_->kind == "slide" || (session_->kind == "sheet" && !session_->delimited))) {
+        const QFileInfo file(args.first().toString());
+        QImageReader reader(file.canonicalFilePath());
+        reader.setAutoTransform(true);
+        const QSize pixels = reader.size();
+        if (!file.isFile() || !pixels.isValid() || qint64(pixels.width()) * pixels.height() > 64000000) {
+            fail(QStringLiteral("Choose a supported local picture of up to 64 megapixels."));
+            return;
+        }
+        const QImage picture = reader.read();
+        if (picture.isNull()) {
+            fail(QStringLiteral("The selected picture could not be decoded."));
+            return;
+        }
+        const int index = args.last().toInt();
+        if (session_->kind == "slide" && index >= 0 && index < engine.GetPageCount())
+            error = run(engine, "gotoSlide", {index});
+        if (error.isEmpty())
+            error = insertPicture(engine, picture, session_->workspace->path());
+        redraw = true;
+    } else if (command == "copyText") {
+        const auto text = engineJson(engine, L"eoEngine.copy()").object().value("text").toString();
+        if (!text.isEmpty())
+            emit clipboardText(text);
+    } else if (command == "pdfLinkAt" && session_->kind == "pdf" && args.size() == 3) {
+        const int index = args.first().toInt();
+        if (index >= 0 && index < engine.GetPageCount())
+            error = run(engine, command, args);
+    } else if (command == "pdfSelectView" && session_->kind == "pdf" && args.size() == 7) {
+        const int from = args.at(0).toInt(), to = args.at(3).toInt(), count = engine.GetPageCount();
+        if (from >= 0 && from < count && to >= 0 && to < count)
+            error = run(engine, command, args);
+    } else if (command == "endFind" && session_->kind == "pdf") {
+        error = run(engine, command);
+    } else if (command == "pdfFind" && session_->kind == "pdf" && args.size() == 5) {
+        const int index = args.first().toInt();
+        if (index >= 0 && index < engine.GetPageCount()) {
+            if (session_->tools.value("searchPage").toInt() != index || !session_->tools.contains("searchPage"))
+                error = run(engine, "setCurrentPage", {index});
+            session_->tools.insert("searchPage", index);
+            if (error.isEmpty())
+                error = run(engine, "find", args.mid(1));
+            redraw = true;
+        }
+    } else if (command == "pdfOutline" && session_->kind == "pdf") {
+        session_->tools.insert("pdfOutline", engineJson(engine, L"eoEngine.getFileOutline()").array().toVariantList());
+    } else if (command == "pdfFields" && session_->kind == "pdf") {
+        session_->tools.insert("pdfFields", engineJson(engine, L"eoEngine.pdfFields()").array().toVariantList());
+    } else if (command == "pdfFreeText" && session_->kind == "pdf" && args.size() == 3) {
+        const int index = args.first().toInt();
+        const auto size = session_->pageSizes.value(index).toSizeF();
+        const double x = args.at(1).toDouble(), y = args.at(2).toDouble();
+        if (size.isEmpty() || !(x >= 0 && x < size.width() && y >= 0 && y < size.height())) {
+            fail(QStringLiteral("Choose a point inside a PDF page."));
+            return;
+        }
+        error = run(engine, "addFreeText", args);
+        redraw = true;
+    } else if (command == "pdfDeleteSelection" && session_->kind == "pdf") {
+        error = run(engine, "deleteSelection");
+        redraw = true;
+    } else if (command == "pdfFocusField" && session_->kind == "pdf" && args.size() == 1) {
+        const QString direction = args.first().toString();
+        if (direction == "next" || direction == "previous" || direction == "clear")
+            error = run(engine, command, {direction});
+        redraw = true;
+    } else if (command == "pdfFieldOption" && session_->kind == "pdf" && args.size() == 2) {
+        const auto choice = session_->state.value("pdfChoice").toMap();
+        const int index = args.at(1).toInt();
+        if (choice.value("id").toString() == args.first().toString() && index >= 0 && index < choice.value("options").toList().size())
+            error = run(engine, "selectFieldOption", {index});
+        redraw = true;
+    } else if (command == "pdfMarkup" && session_->kind == "pdf" && args.size() == 2) {
+        static const QSet<QString> kinds = {"highlight", "underline", "strikeout"};
+        const QString kind = args.first().toString(), hex = args.last().toString();
+        if (kinds.contains(kind) && hex.size() == 6 && QColor('#' + hex).isValid())
+            error = run(engine, "markup", args);
+        redraw = true;
+    } else if (command == "pdfStroke" && session_->kind == "pdf" && args.size() == 5) {
+        const int index = args.at(0).toInt();
+        const auto points = args.at(1).toList();
+        const auto size = session_->pageSizes.value(index).toSizeF();
+        const QString hex = args.at(2).toString();
+        const double width = args.at(3).toDouble();
+        if (points.isEmpty() || points.size() > 4096 || size.isEmpty() || hex.size() != 6 || !QColor('#' + hex).isValid()
+                || !std::isfinite(width) || width < 0.1 || width > 10) {
+            fail(QStringLiteral("The stroke is outside the page or uses an invalid pen."));
+            return;
+        }
+        if (args.at(4).toBool())
+            error = run(engine, "startInkEraser");
+        else
+            error = run(engine, "startInk", {hex, width, 1});
+        for (int i = 0; i <= points.size() && error.isEmpty(); ++i) {
+            const auto point = points.at(qMin(i, points.size() - 1)).toMap();
+            const double x = qBound(0.0, point.value("x").toDouble(), qMax(0.0, size.width() - 0.01));
+            const double y = qBound(0.0, point.value("y").toDouble(), qMax(0.0, size.height() - 0.01));
+            error = run(engine, "mouse", {i == 0 ? 0 : i == points.size() ? 2 : 1, index, x, y, 1, false, false});
+        }
+        const QString stop = run(engine, "stopInk");
+        if (error.isEmpty())
+            error = stop;
+        redraw = true;
     } else if (command == "backspace"
                && (session_->kind == "word" || session_->state.value("pdfTextBox").toBool())) {
         error = run(engine, "keyDown", {8, false, false});
@@ -605,23 +1211,210 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         session_->tools.insert("outline", engineJson(engine, L"eoEngine.getOutline()").array().toVariantList());
     } else if (command == "statistics" && session_->kind == "word") {
         session_->tools.insert("statistics", engineJson(engine, L"eoEngine.getStatistics()").object().toVariantMap());
+    } else if (command == "pageSetupDetails" && session_->kind == "word") {
+        session_->tools.insert("pageSetup", engineJson(engine, L"eoEngine.getPageSetup()").object().toVariantMap());
+    } else if (command == "setBulletMarker" && session_->kind == "word" && args.size() == 1) {
+        const QString marker = args.first().toString().trimmed();
+        if (marker.isEmpty() || marker.size() > 8 || marker.contains('\n') || marker.contains('\r')) {
+            fail(QStringLiteral("Enter a short, single-line bullet marker."));
+            return;
+        }
+        error = run(engine, command, {marker});
+        redraw = true;
+    } else if (command == "setHeaderFooterLayout" && session_->kind == "word" && args.size() == 3) {
+        const double header = args.at(0).toDouble(), footer = args.at(1).toDouble();
+        const int start = args.at(2).toInt();
+        const auto pageSize = engine.GetPageSize(session_->page);
+        if (!(header >= 0 && footer >= 0 && header + footer < pageSize.heightMm) || start < -1 || start > 32767) {
+            fail(QStringLiteral("Choose distances within the page and a valid page number."));
+            return;
+        }
+        error = run(engine, command, args);
+        redraw = true;
+    } else if (command == "copyFormatting" && session_->kind == "word") {
+        error = run(engine, command);
+        session_->tools.insert("hasCopiedFormatting", error.isEmpty());
+    } else if (command == "chartTable" && (session_->kind == "word" || session_->kind == "slide")) {
+        const auto chart = engineJson(engine, L"eoEngine.getChartData()").object();
+        const auto names = chart.value("series").toArray(), categories = chart.value("categories").toArray();
+        const auto values = chart.value("values").toArray();
+        TableRows table;
+        QStringList header{QStringLiteral("Category")};
+        for (const auto &name : names)
+            header.append(name.toString());
+        table.append(header);
+        for (int row = 0; row < categories.size(); ++row) {
+            QStringList record{categories.at(row).toString()};
+            for (const auto &series : values) {
+                const auto number = series.toArray().at(row);
+                record.append(number.isDouble() ? QString::number(number.toDouble(), 'g', 17) : QString());
+            }
+            table.append(record);
+        }
+        session_->tools.insert("chartTable", tableText(table, '\t'));
+    } else if (command == "setChartTable" && args.size() == 1 && (session_->kind == "word" || session_->kind == "slide")) {
+        TableRows table;
+        if (!parseTable(args.first().toString(), '\t', &table, &error) || table.size() < 2 || table.first().size() < 2) {
+            fail(error.isEmpty() ? QStringLiteral("Enter category and series columns with at least one data row.") : error);
+            return;
+        }
+        QStringList categories;
+        const QStringList names(table.first().mid(1));
+        QVector<QVariantList> columns(names.size());
+        for (int row = 1; row < table.size(); ++row) {
+            const auto &record = table.at(row);
+            if (record.size() != names.size() + 1) {
+                fail(QStringLiteral("Chart data row %1 has a different number of columns.").arg(row + 1));
+                return;
+            }
+            categories.append(record.first());
+            for (int column = 0; column < names.size(); ++column) {
+                const QString text = record.at(column + 1).trimmed();
+                bool ok = false;
+                const double number = text.toDouble(&ok);
+                if (!text.isEmpty() && (!ok || !std::isfinite(number))) {
+                    fail(QStringLiteral("Chart data row %1, column %2 needs a number or an empty cell.").arg(row + 1).arg(column + 2));
+                    return;
+                }
+                columns[column].append(text.isEmpty() ? QVariant() : QVariant(number));
+            }
+        }
+        QVariantList values;
+        for (const auto &column : columns)
+            values.append(QVariant(column));
+        error = run(engine, "setChartData", {QVariantMap{{"categories", categories}, {"series", names}, {"values", values}}});
+        redraw = true;
+    } else if (command == "setWordLink" && session_->kind == "word" && args.size() == 2) {
+        const QString address = args.first().toString().trimmed();
+        const QUrl url(address, QUrl::StrictMode);
+        const bool web = (url.scheme() == "https" || url.scheme() == "http") && !url.host().isEmpty() && url.userInfo().isEmpty();
+        const bool mail = url.scheme() == "mailto" && url.path().contains('@');
+        const bool internal = address.startsWith('#') && address.size() > 1 && url.isValid();
+        if (!url.isValid() || !(web || mail || internal)) {
+            fail(QStringLiteral("Enter an HTTPS, HTTP, email or bookmark address."));
+            return;
+        }
+        error = run(engine, command, {address, args.last()});
+        redraw = true;
+    } else if (command == "followLink" && session_->kind == "word") {
+        error = run(engine, command);
+        redraw = true;
+    } else if (command == "setMobileView" && session_->kind == "word" && args.size() == 6) {
+        const double width = args.at(1).toDouble(), height = args.at(2).toDouble();
+        if (!(width > 0 && height > 0 && std::isfinite(width) && std::isfinite(height))) {
+            fail(QStringLiteral("Could not measure the reading area."));
+            return;
+        }
+        error = run(engine, command, {args.first(), width, height, 1, args.at(3), args.at(4), args.at(5)});
+        redraw = true;
+    } else if (command == "stylePreviews" && (session_->kind == "word" || (session_->kind == "sheet" && !session_->delimited))) {
+        if (!session_->tools.contains("stylePreviews"))
+            session_->tools.insert("stylePreviews", engineJson(engine,
+                session_->kind == "word" ? L"eoEngine.previews('tableStyles')" : L"eoEngine.previews('cellStyles')").array().toVariantList());
+    } else if (command == "editHeaderFooter" && session_->kind == "word" && args.size() == 2) {
+        const int index = args.first().toInt();
+        if (index >= 0 && index < engine.GetPageCount()) {
+            session_->page = index;
+            error = run(engine, command, args);
+            redraw = true;
+        }
+    } else if (command == "noteSettings" && session_->kind == "word" && args.size() == 1) {
+        const bool endnote = args.first().toBool();
+        session_->tools.insert(endnote ? "endnoteSettings" : "footnoteSettings",
+            engineJson(engine, endnote ? L"eoEngine.getNoteSettings(true)" : L"eoEngine.getNoteSettings(false)").object().toVariantMap());
+    } else if (command == "setNoteSettings" && session_->kind == "word" && args.size() == 2) {
+        const bool endnote = args.first().toBool();
+        error = run(engine, command, args);
+        if (error.isEmpty())
+            session_->tools.insert(endnote ? "endnoteSettings" : "footnoteSettings",
+                engineJson(engine, endnote ? L"eoEngine.getNoteSettings(true)" : L"eoEngine.getNoteSettings(false)").object().toVariantMap());
+        redraw = true;
+    } else if (command == "slideAction" && session_->kind == "slide" && args.size() >= 2) {
+        const int target = args.at(0).toInt();
+        const QString action = args.at(1).toString();
+        const int pages = engine.GetPageCount();
+        if (target < 0 || target >= pages || (action == "deleteSlide" && pages <= 1)
+                || (action != "layouts" && !SlideEdits.contains(action))) {
+            fail(QStringLiteral("Choose a slide and an available slide action."));
+            return;
+        }
+        error = run(engine, "gotoSlide", {target});
+        if (error.isEmpty()) {
+            if (action == "layouts") {
+                session_->tools.insert("layouts", engineJson(engine, L"eoEngine.getLayouts()").array().toVariantList());
+            } else {
+                auto parameters = args.mid(2);
+                if (action == "insertTextBox") {
+                    const auto size = engine.GetPageSize(target);
+                    parameters = {target, size.widthMm / 2, size.heightMm / 2};
+                }
+                error = run(engine, action, parameters);
+                session_->slides = engineJson(engine, L"eoEngine.getSlides()").array().toVariantList();
+            }
+        }
+        bool ok = false;
+        const int current = QString::fromStdString(engine.Execute(L"String(eoEngine.getCurrentSlide())")).toInt(&ok);
+        if (ok)
+            session_->page = current;
+        redraw = true;
     } else if (command == "functions" && session_->kind == "sheet") {
         if (!session_->tools.contains("functions"))
             session_->tools.insert("functions", engineJson(engine, L"eoEngine.getFunctions()").array().toVariantList());
+    } else if (command == "mergeCheck" && session_->kind == "sheet" && !session_->delimited) {
+        session_->tools.insert("mergeCheck", engineJson(engine, L"eoEngine.mergeCheck()").object().toVariantMap());
+    } else if (command == "setMerge" && session_->kind == "sheet" && !session_->delimited && args.size() == 2) {
+        const bool merge = args.at(0).toBool();
+        if (merge) {
+            const auto checked = engineJson(engine, L"eoEngine.mergeCheck()").object();
+            if (!checked.value("valid").toBool()) {
+                fail(QStringLiteral("Select one rectangular range of at least two cells."));
+                return;
+            }
+            if (checked.value("losesData").toBool() && !args.at(1).toBool()) {
+                fail(QStringLiteral("Merging this selection requires confirmation because it can remove data."));
+                return;
+            }
+        }
+        error = run(engine, "setMerge", {merge});
+        redraw = true;
     } else if ((CommonEdits.contains(command) && session_->kind != "pdf")
                || (WordEdits.contains(command) && session_->kind == "word")
+               || (SlideTextEdits.contains(command) && session_->kind == "slide")
                || (SheetEdits.contains(command) && session_->kind == "sheet")) {
+        if (session_->delimited && (command == "addSheet" || command == "deleteSheet" || command == "renameSheet")) {
+            fail(QStringLiteral("Delimited files contain one table. Export to XLSX or ODS to manage sheets."));
+            return;
+        }
         error = run(engine, command, args);
         redraw = true;
     } else if (command == "undo" || command == "redo") {
         error = run(engine, command);
+        if (session_->kind == "slide") {
+            session_->slides = engineJson(engine, L"eoEngine.getSlides()").array().toVariantList();
+            bool ok = false;
+            const int current = QString::fromStdString(engine.Execute(L"String(eoEngine.getCurrentSlide())")).toInt(&ok);
+            if (ok)
+                session_->page = current;
+        }
         redraw = true;
     } else {
         fail(QStringLiteral("This operation is unavailable for the open file."));
         return;
     }
-    const bool stateOk = refresh(redraw, command == "find" || command == "replace" || command == "gotoOutline"
+    const bool wasModified = session_->state.value("modified").toBool();
+    const bool noteNavigation = command == "gotoNote" || command == "endNoteEditing";
+    const bool stateOk = refresh(redraw, command == "find" || command == "pdfFind" || command == "replace" || command == "gotoOutline" || command == "gotoComment"
+                                 || command == "followLink" || noteNavigation
                                  || command == "typeText" || command == "inputKey");
+    if (stateOk && error.isEmpty() && (command == "followLink" || noteNavigation)) {
+        const auto cursor = session_->state.value("cursor").toMap();
+        if (cursor.contains("page"))
+            emit viewNavigation(cursor.value("page").toInt(), cursor.value("x", cursor.value("x1")).toDouble(),
+                                cursor.value("y", cursor.value("y1")).toDouble(),
+                                command == "followLink");
+    }
+    if (stateOk && (redraw || wasModified != session_->state.value("modified").toBool()))
+        scheduleRecovery();
     if (error.isEmpty() && stateOk)
         emit operationFinished({}, false);
     else
@@ -637,10 +1430,36 @@ void DocumentWorker::selectPage(int page)
     session_->page = page;
     if (session_->kind == "pdf")
         run(*session_->engine, "setCurrentPage", {page});
+    else if (session_->kind == "slide")
+        run(*session_->engine, "gotoSlide", {page});
     if (refresh(true))
         emit operationFinished({}, false);
     else
         fail(QStringLiteral("Euro-Office could not open this page."));
+}
+
+void DocumentWorker::thumbnail(const QString &session, int page)
+{
+    QImage image;
+    const bool style = page < 0 && -1 - page < session_->tools.value("stylePreviews").toList().size();
+    const bool pagePreview = page >= 0 && (session_->kind == "slide" || session_->kind == "pdf");
+    if ((style || pagePreview) && session_->engine && session_->workspace
+            && session_->workspace->path() == session && page < session_->engine->GetPageCount()) {
+        const auto size = session_->engine->GetPageSize(page);
+        const double longest = qMax(size.widthMm, size.heightMm);
+        if (std::isfinite(longest) && longest > 0) {
+            const double factor = qMin(256.0 / longest, 288.0 / 25.4);
+            const QSize pixels(qMax(1, qRound(size.widthMm * factor)), qMax(1, qRound(size.heightMm * factor)));
+            image = QImage(pixels, QImage::Format_RGBA8888);
+            if (!image.isNull()) {
+                image.fill(Qt::white);
+                if (!session_->engine->RenderTile(page, pixels.width(), pixels.height(), 0, 0,
+                                                  pixels.width(), pixels.height(), image.bits(), true))
+                    image = {};
+            }
+        }
+    }
+    emit thumbnailRendered(session, page, image);
 }
 
 void DocumentWorker::render(int token, int page, QSize size, QRect area)
@@ -660,15 +1479,188 @@ void DocumentWorker::render(int token, int page, QSize size, QRect area)
     emit rendered(token, area, image);
 }
 
-void DocumentWorker::save(const QString &destination, bool copy)
+void DocumentWorker::create(const QString &path, const QString &format, bool replace)
 {
-    if (!session_->engine && !session_->source) {
-        fail(QStringLiteral("Open a document first."));
+    const auto type = formatForSuffix(format);
+    if (!type.create && format != "custom") {
+        fail(QStringLiteral("This type cannot be created."));
         return;
     }
-    const QString format = session_->format == "doc" ? "docx" : session_->format;
-    if (!copy && format != session_->format) {
-        fail(QStringLiteral("Save a DOCX copy of this legacy Word document."));
+    const QFileInfo target(path);
+    if (!target.isAbsolute() || !target.dir().exists() || target.isDir() || target.isSymLink()) {
+        fail(QStringLiteral("Choose a writable folder and a regular filename."));
+        return;
+    }
+    QByteArray bytes;
+    if (format == "rtf") {
+        bytes = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Liberation Serif;}}\\paperw11907\\paperh16840\\pard\\fs24\\par}";
+    } else if (type.kind == "slide" || format == "docx" || format == "odt" || format == "xlsx" || format == "ods") {
+        QFile blank(":/officefish/templates/blank." + format);
+        if (!blank.open(QIODevice::ReadOnly)) {
+            fail(QStringLiteral("The template for this format is missing."));
+            return;
+        }
+        bytes = blank.readAll();
+    }
+    QTemporaryDir staging;
+    QString error;
+    if (!staging.isValid()) {
+        fail(QStringLiteral("Could not prepare the new file."));
+        return;
+    }
+    const QString staged = QDir(staging.path()).filePath("blank");
+    if (!writeBytes(staged, bytes, &error)) {
+        fail(error);
+        return;
+    }
+    const bool replacing = target.exists() && replace;
+    QByteArray previous = replacing ? fingerprint(path) : QByteArray();
+    if (replacing ? (previous.isEmpty() || !replaceOriginal(staged, path, previous, &error))
+                  : !writeNewFile(staged, path, &error)) {
+        fail(error.isEmpty() ? QStringLiteral("Cannot read the file selected for replacement.") : error);
+        return;
+    }
+    emit operationFinished(QStringLiteral("Created %1").arg(target.fileName()), false);
+    emit fileSaved(path);
+}
+
+QImage DocumentWorker::renderPage(int page, int dpi)
+{
+    if (!session_->engine || page < 0 || page >= session_->engine->GetPageCount())
+        return {};
+    const auto size = session_->engine->GetPageSize(page);
+    const double factor = dpi / 25.4;
+    if (!std::isfinite(size.widthMm) || !std::isfinite(size.heightMm) || size.widthMm <= 0 || size.heightMm <= 0
+            || size.widthMm * factor > 4096 || size.heightMm * factor > 4096)
+        return {};
+    QImage image(qMax(1, qRound(size.widthMm * factor)), qMax(1, qRound(size.heightMm * factor)), QImage::Format_RGBA8888);
+    if (image.isNull())
+        return {};
+    image.fill(Qt::white);
+    if (!session_->engine->RenderTile(page, image.width(), image.height(), 0, 0,
+                                    image.width(), image.height(), image.bits(), true))
+        return {};
+    return image;
+}
+
+bool DocumentWorker::buildOutput(const QString &path, const QString &format, int first, int last, QString *error, bool originalDialect)
+{
+    const QString unavailable = QStringLiteral("OfficeFish could not produce the requested %1 output.").arg(format.toUpper());
+    bool ready = false;
+    if (session_->source) {
+        const auto &source = *session_->source;
+        if (format == "pdf") {
+            QTextDocument text;
+            if (session_->formatId == "md")
+                text.setHtml(source.preview);
+            else {
+                text.setDefaultFont(QFont(QStringLiteral("monospace"), 10));
+                text.setPlainText(source.text);
+            }
+            QPdfWriter writer(path);
+            writer.setPageSize(QPageSize(QPageSize::A4));
+            text.print(&writer);
+            ready = true;
+        } else if ((format == "html" && session_->formatId == "md") || format == "txt") {
+            const QString text = format == "html" ? QStringLiteral(
+                "<!doctype html><html lang=\"en-GB\"><meta charset=\"utf-8\"><title>Markdown document</title><body>%1</body></html>")
+                .arg(source.preview) : source.text;
+            ready = writeBytes(path, text.toUtf8(), error);
+        }
+    } else if (session_->engine) {
+        const bool changed = session_->state.value("modified").toBool();
+        if (session_->kind == "slide" && format == "txt") {
+            const auto slides = engineJson(*session_->engine, L"eoEngine.getSlides()").array();
+            QStringList notes;
+            for (int i = 0; i < slides.size(); ++i)
+                notes.append(QStringLiteral("Slide %1\n%2").arg(i + 1).arg(slides.at(i).toObject().value("notes").toString()));
+            ready = !notes.isEmpty() && writeBytes(path, (notes.join(QStringLiteral("\n\n")) + '\n').toUtf8(), error);
+        } else if (format == "png") {
+            ready = renderPage(first, 144).save(path, "PNG");
+        } else if (format == "pdf" && first >= 0) {
+            // Selected pages are visual copies. Each page keeps its paper dimensions.
+            QPdfWriter writer(path);
+            writer.setResolution(144);
+            QPainter painter;
+            ready = true;
+            for (int page = first; page <= last && ready; ++page) {
+                const QImage image = renderPage(page, 144);
+                const auto size = session_->engine->GetPageSize(page);
+                ready = !image.isNull() && writer.setPageSize(QPageSize(QSizeF(size.widthMm, size.heightMm),
+                    QPageSize::Millimeter, QString(), QPageSize::ExactMatch));
+                if (!ready)
+                    break;
+                writer.setPageMargins(QMarginsF(), QPageLayout::Millimeter);
+                ready = page == first ? painter.begin(&writer) : writer.newPage();
+                if (ready)
+                    painter.drawImage(painter.viewport(), image);
+            }
+            if (painter.isActive())
+                ready = painter.end() && ready;
+        } else if (format == "pdf" && session_->formatId == "pdf" && !changed) {
+            ready = QFile::copy(session_->path, path);
+        } else {
+            const bool csv = format == "csv" || format == "tsv" || format == "psv";
+            const QString intermediate = path + (format == "xls" ? ".xlsx" : ".csv");
+            const QString enginePath = format == "xls" || csv ? intermediate : path;
+            const QString engineFormat = format == "xls" ? "xlsx" : csv ? "csv" : format;
+            const int result = session_->engine->Save(enginePath.toStdWString(), engineFormat.toStdWString());
+            session_->pendingWrite = changed;
+            ready = result == 0;
+            if (!ready)
+                *error = QStringLiteral("Euro-Office could not write %1 output (engine error %2).").arg(format.toUpper()).arg(result);
+            if (ready && format == "xls") {
+                const QString detail = legacyWorkbookProblem(intermediate);
+                if (!detail.isEmpty()) {
+                    *error = QStringLiteral("%1 Export as XLSX or ODS.").arg(detail);
+                    return false;
+                }
+                const QString restored = path + ".reopened.xlsx";
+                ready = convertXls(intermediate, path) && convertXls(path, restored)
+                    && equivalentLegacyWorkbooks(intermediate, restored);
+                if (!ready)
+                    *error = QStringLiteral("The XLS copy could not preserve the checked cell data or number formats. Export as XLSX or ODS.");
+            }
+            if (ready && csv) {
+                QByteArray bytes;
+                QString text;
+                TextEncoding encoding;
+                TableRows rows;
+                ready = readBytes(intermediate, &bytes, error) && encoding.decode(bytes, {}, &text)
+                     && parseTable(text, ',', &rows, error);
+                if (ready) {
+                    const QChar delimiter = format == "tsv" ? '\t' : format == "psv" ? '|' : ',';
+                    if (originalDialect) {
+                        ready = session_->delimited->encode(rows, &bytes);
+                        if (!ready)
+                            *error = QStringLiteral("The selected text encoding cannot represent the edited cells. Export as UTF-8.");
+                    } else {
+                        bytes = tableText(rows, delimiter).toUtf8();
+                    }
+                    if (ready)
+                        ready = writeBytes(path, bytes, error);
+                }
+            }
+        }
+    }
+    if (!ready || !supportedOutput(path, format)) {
+        if (error->isEmpty())
+            *error = unavailable;
+        return false;
+    }
+    return true;
+}
+
+void DocumentWorker::save(const QString &destination, bool copy)
+{
+    if ((!session_->engine && !session_->source) || session_->readOnly
+            || (!session_->source && session_->saveFormat.isEmpty())) {
+        fail(QStringLiteral("Saving is unavailable for this document. Use Export to make a copy."));
+        return;
+    }
+    const bool copyRequired = session_->mislabelled || session_->formatId == "doc" || session_->formatId == "ppt";
+    if (!copy && copyRequired) {
+        fail(QStringLiteral("Save a copy with the correct file extension."));
         return;
     }
     const QString target = copy ? QFileInfo(session_->path).dir().filePath(destination) : session_->path;
@@ -679,39 +1671,41 @@ void DocumentWorker::save(const QString &destination, bool copy)
     }
     QTemporaryDir staging(QDir(session_->workspace->path()).filePath("save-XXXXXX"));
     if (!staging.isValid()) {
-        fail(QStringLiteral("Could not prepare the save."));
+        fail(QStringLiteral("Could not prepare the save. %1").arg(staging.errorString()));
         return;
     }
-    const QDir stagedFiles(staging.path());
-    const QString output = stagedFiles.filePath("output." + format);
-    const QString engineFormat = format == "xls" ? "xlsx" : format;
-    const QString engineOutput = format == "xls" ? stagedFiles.filePath("intermediate.xlsx") : output;
+    const QString output = QDir(staging.path()).filePath(session_->source
+        ? QStringLiteral("output.txt") : QStringLiteral("output.") + session_->saveFormat);
     const bool wasModified = session_->state.value("modified").toBool();
     QString error;
     QByteArray sourceBytes;
     if (session_->source) {
-        QFile stream(output);
-        sourceBytes = session_->source->bytes();
-        if (!stream.open(QIODevice::WriteOnly) || stream.write(sourceBytes) != sourceBytes.size() || !stream.flush())
-            error = QStringLiteral("Could not prepare the source file for saving.");
+        if (!session_->source->bytes(&sourceBytes))
+            error = QStringLiteral("The original encoding cannot represent this text. Export as UTF-8 TXT.");
+        else
+            writeBytes(output, sourceBytes, &error);
+    } else if (session_->delimited && !wasModified) {
+        if (!QFile::copy(session_->path, output))
+            error = QStringLiteral("Could not copy the original table.");
     } else {
-        const int result = session_->engine->Save(engineOutput.toStdWString(), engineFormat.toStdWString());
-        const bool converted = result == 0 && (format != "xls" || convertXls(engineOutput, output));
-        if (!converted || !supportedOutput(output, format))
-            error = QStringLiteral("Euro-Office could not produce a valid %1 file.").arg(format.toUpper());
+        const QString format = session_->delimited ? session_->formatId : session_->saveFormat;
+        buildOutput(output, format, -1, -1, &error, bool(session_->delimited));
     }
+
     if (error.isEmpty()) {
-        if (copy) {
+        if (copy)
             writeNewFile(output, target, &error);
-        } else if (replaceOriginal(output, target, session_->original, &error) && session_->source) {
-            session_->source->originalBytes = std::move(sourceBytes);
-            session_->source->savedText = session_->source->text;
+        else if (replaceOriginal(output, target, session_->original, &error) && session_->source) {
+            session_->source->load(sourceBytes, session_->source->encoding.name);
         }
     }
 
-    // The engine marks its document saved as soon as it writes the staging file.
-    // Keep the app dirty whenever that file did not reach the user's original.
+    // Engine export marks its buffer saved before the destination is committed.
     session_->pendingWrite = wasModified && (copy || !error.isEmpty());
+    if (error.isEmpty() && !copy) {
+        session_->recovered = false;
+        clearRecovery();
+    }
     refresh();
     if (!error.isEmpty()) {
         fail(error);
@@ -719,6 +1713,36 @@ void DocumentWorker::save(const QString &destination, bool copy)
         emit operationFinished(copy ? QStringLiteral("Saved %1").arg(destination) : QStringLiteral("Saved"), false);
         emit fileSaved(target);
     }
+}
+
+void DocumentWorker::exportFile(const QString &path, const QString &format, int first, int last)
+{
+    if (!session_->workspace) {
+        fail(QStringLiteral("Open a document before exporting."));
+        return;
+    }
+    if ((format == "png" || first >= 0) && (!session_->engine || first < 0 || last < first
+                                           || last >= session_->engine->GetPageCount())) {
+        fail(QStringLiteral("Choose an available page or slide."));
+        return;
+    }
+    QTemporaryDir staging(QDir(session_->workspace->path()).filePath("export-XXXXXX"));
+    if (!staging.isValid()) {
+        fail(QStringLiteral("Could not prepare the export. %1").arg(staging.errorString()));
+        return;
+    }
+    const QString output = QDir(staging.path()).filePath("output." + format);
+    QString error;
+    buildOutput(output, format, first, last, &error);
+    refresh();
+    if (error.isEmpty())
+        writeNewFile(output, path, &error);
+    if (!error.isEmpty()) {
+        fail(error);
+        return;
+    }
+    emit operationFinished(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()), false);
+    emit fileExported(path);
 }
 
 void DocumentWorker::renameDocument(const QString &name)
@@ -752,6 +1776,10 @@ void DocumentWorker::renameDocument(const QString &name)
     }
 
     session_->path = target;
+    if (session_->recoveryStored) {
+        scheduleRecovery();
+        checkpointRecovery();
+    }
     emit fileRenamed(oldPath);
     session_->state.insert(QStringLiteral("name"), name);
     session_->state.insert(QStringLiteral("path"), target);
@@ -763,7 +1791,7 @@ void DocumentWorker::renameDocument(const QString &name)
 
 void DocumentWorker::preparePrint()
 {
-    if (session_->format == "pdf" && !session_->state.value("modified").toBool()) {
+    if (session_->formatId == "pdf" && !session_->state.value("modified").toBool()) {
         emit operationFinished({}, false);
         emit printReady(session_->path);
         return;
@@ -781,29 +1809,13 @@ void DocumentWorker::preparePrint()
         return;
     }
     const QString output = QDir(job.path()).filePath(QFileInfo(session_->path).completeBaseName() + ".pdf");
-    bool exported = false;
-    if (session_->source) {
-        QTextDocument text;
-        if (session_->format == "md" || session_->format == "markdown") {
-            text.setHtml(session_->source->preview);
-        } else {
-            text.setDefaultFont(QFont(QStringLiteral("monospace"), 10));
-            text.setPlainText(session_->source->text);
-        }
-        QPdfWriter writer(output);
-        writer.setTitle(QFileInfo(session_->path).fileName());
-        text.print(&writer);
-        exported = true;
-    } else if (session_->engine) {
-        session_->pendingWrite = session_->state.value("modified").toBool();
-        exported = session_->engine->Save(output.toStdWString(), L"pdf") == 0;
+    QString error;
+    if (!buildOutput(output, "pdf", -1, -1, &error)) {
         refresh();
-    }
-
-    if (!exported || !supportedOutput(output, "pdf")) {
-        fail(QStringLiteral("OfficeFish could not prepare a PDF to print."));
+        fail(error);
         return;
     }
+    refresh();
     job.setAutoRemove(false);
     emit operationFinished({}, false);
     emit printReady(output);

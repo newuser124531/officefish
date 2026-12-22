@@ -1,6 +1,19 @@
 #include "office.h"
 #include "documentworker.h"
+#include "recovery.h"
 #include "localfile.h"
+#include "formats.h"
+#include "delimited.h"
+#include "textencoding.h"
+#include "configsyntax.h"
+#include "sourcefile.h"
+
+#include <QFile>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QUrl>
+
+#include <QCryptographicHash>
 
 #include <QDir>
 #include <QFileInfo>
@@ -24,6 +37,18 @@ bool validFileName(const QString &name, const QString &extension)
         && !name.contains(QChar(0)) && !name.contains(QLatin1Char('\n')) && !name.contains(QLatin1Char('\r'))
         && QFileInfo(name).suffix().toLower() == extension;
 }
+
+QString readingKey(const QString &path)
+{
+    return QStringLiteral("positions/") + QString::fromLatin1(
+        QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+bool exportAllowed(const QString &id, const QString &format)
+{
+    return formatForSuffix(id).exports.contains(format);
+}
+
 }
 
 FrameProvider::FrameProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
@@ -64,10 +89,49 @@ Office::Office(FrameProvider *provider, QObject *parent)
     worker_->moveToThread(&thread_);
     connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
     connect(this, &Office::openRequested, worker_, &DocumentWorker::open);
+    connect(this, &Office::recoveryCopyRequested, worker_, &DocumentWorker::copyRecovery);
+    connect(worker_, &DocumentWorker::recoveryChanged, this, &Office::recoveryFilesChanged);
+    connect(worker_, &DocumentWorker::clipboardText, this, [](const QString &text) {
+        if (auto *clipboard = QGuiApplication::clipboard())
+            clipboard->setText(text);
+    });
+    connect(worker_, &DocumentWorker::viewNavigation, this, &Office::viewNavigation);
+    connect(worker_, &DocumentWorker::externalLink, this, [this](const QString &address) {
+        const QUrl url(address, QUrl::StrictMode);
+        const QString scheme = url.scheme().toLower();
+        const bool web = (scheme == "https" || scheme == "http") && !url.host().isEmpty();
+        const bool mail = scheme == "mailto" && url.path().contains('@') && !url.path().contains('\r') && !url.path().contains('\n');
+        if (url.isValid() && url.userInfo().isEmpty() && (web || mail))
+            emit externalLink(url.toString(QUrl::FullyEncoded));
+        else
+            emit notice(QStringLiteral("The document link uses an unsupported address."), true);
+    });
+    connect(this, &Office::createRequested, worker_, &DocumentWorker::create);
+    connect(this, &Office::exportRequested, worker_, &DocumentWorker::exportFile);
+    connect(worker_, &DocumentWorker::passwordNeeded, this, &Office::passwordNeeded);
+    connect(worker_, &DocumentWorker::fileExported, this, &Office::fileExported);
     connect(this, &Office::closeRequested, worker_, &DocumentWorker::close);
     connect(this, &Office::editRequested, worker_, &DocumentWorker::edit);
     connect(this, &Office::pageRequested, worker_, &DocumentWorker::selectPage);
     connect(this, &Office::renderRequested, worker_, &DocumentWorker::render);
+    connect(this, &Office::thumbnailRequested, worker_, &DocumentWorker::thumbnail);
+    connect(worker_, &DocumentWorker::thumbnailRendered, this, [this](const QString &session, int page, const QImage &image) {
+        if (session != document_.value("sessionId").toString())
+            return;
+        thumbnailPending_.remove(page);
+        if (image.isNull())
+            return;
+        if (thumbnailOrder_.size() == 24) {
+            const QString oldest = QString::number(thumbnailOrder_.dequeue());
+            provider_->removeFrame(thumbnails_.take(oldest).toString());
+        }
+        const QString key = QString::number(page);
+        const QString frame = QStringLiteral("slide-%1-%2").arg(revision_).arg(page);
+        thumbnailOrder_.enqueue(page);
+        thumbnails_.insert(key, frame);
+        provider_->setFrame(frame, image);
+        emit thumbnailsChanged();
+    });
     connect(this, &Office::saveRequested, worker_, &DocumentWorker::save);
     connect(this, &Office::renameRequested, worker_, &DocumentWorker::renameDocument);
     connect(this, &Office::printRequested, worker_, &DocumentWorker::preparePrint);
@@ -78,12 +142,31 @@ Office::Office(FrameProvider *provider, QObject *parent)
     // The engine publishes state on the worker thread. Update the QML-facing cache here.
     connect(worker_, &DocumentWorker::stateChanged, this, [this](const QVariantMap &state, bool redraw) {
         const bool newFile = state.value("path") != document_.value("path");
-        if (state.value("sessionId") != document_.value("sessionId")
+        const bool changedSession = state.value("sessionId") != document_.value("sessionId");
+        if (changedSession
                 || state.value("activeSheet") != document_.value("activeSheet"))
             resetTiles();
         if (newFile && !state.isEmpty())
             rememberFile(state.value("path").toString());
+        if (changedSession) {
+            for (const auto &frame : thumbnails_)
+                provider_->removeFrame(frame.toString());
+            thumbnails_.clear();
+            thumbnailOrder_.clear();
+            thumbnailPending_.clear();
+            emit thumbnailsChanged();
+        }
         document_ = state;
+        if (changedSession && !state.isEmpty()) {
+            const QString settingsPath = recentSettingsFile();
+            const QString path = state.value("path").toString();
+            if (!settingsPath.isEmpty()) {
+                QSettings settings(settingsPath, QSettings::IniFormat);
+                auto options = openingOptions_;
+                if (!options.contains("recoveryId"))
+                    settings.setValue(QStringLiteral("open/") + readingKey(path), options);
+            }
+        }
         if (redraw)
             ++revision_;
         emit documentChanged();
@@ -110,15 +193,15 @@ Office::Office(FrameProvider *provider, QObject *parent)
     connect(worker_, &DocumentWorker::rendered, this, [this](int token, const QRect &area, const QImage &image) {
         const RenderRequest request = rendering_;
         rendering_ = {};
-        if (token == request.token && request.revision == revision_ && visiblePages_.contains(request.page)
+        if (token == request.token && request.revision == revision_ && visibleTiles_.contains(request.key)
                 && !image.isNull()) {
             const QString id = QString::number(token);
-            const auto old = rendered_.constFind(request.page);
+            const auto old = rendered_.constFind(request.key);
             if (old != rendered_.constEnd())
                 provider_->removeFrame(QString::number(old->token));
             provider_->setFrame(id, image);
-            rendered_.insert(request.page, request);
-            tiles_.insert(QString::number(request.page), QVariantMap{
+            rendered_.insert(request.key, request);
+            tiles_.insert(request.key, QVariantMap{
                 {"id", id}, {"area", area}, {"size", request.size}
             });
             emit tilesChanged();
@@ -164,6 +247,43 @@ QVariantList Office::recentFiles() const
     return files;
 }
 
+void Office::removeRecentFile(const QString &path)
+{
+    if (recentPaths_.removeAll(path)) {
+        persistRecentFiles();
+        emit recentFilesChanged();
+    }
+}
+
+QVariantList Office::recoveryFiles() const
+{
+    return RecoveryStore(RecoveryStore::directory()).entries();
+}
+
+void Office::discardRecovery(const QString &id)
+{
+    if (busy_ || !document_.isEmpty())
+        return;
+    if (!RecoveryStore(RecoveryStore::directory()).discard(id)) {
+        emit notice(QStringLiteral("Could not remove the recovery draft."), true);
+        return;
+    }
+    emit recoveryFilesChanged();
+}
+
+void Office::copyRecovery(const QString &id, const QString &folder, const QString &name)
+{
+    if (busy_ || !document_.isEmpty())
+        return;
+    const auto draft = RecoveryStore(RecoveryStore::directory()).entry(id);
+    if (!draft.valid() || !QDir::isAbsolutePath(folder) || !validFileName(name, draft.format)) {
+        emit notice(QStringLiteral("Choose a folder and a filename with the draft's extension."), true);
+        return;
+    }
+    beginOperation();
+    emit recoveryCopyRequested(id, QDir(folder).filePath(name));
+}
+
 void Office::rememberFile(const QString &path)
 {
     recentPaths_.removeAll(path);
@@ -190,25 +310,191 @@ void Office::persistRecentFiles()
     settings.sync();
 }
 
-void Office::open(const QString &path)
+void Office::open(const QString &path, const QVariantMap &options, const QString &password)
 {
     if (busy_ || !document_.isEmpty())
         return;
-    const QString localPath = localFilePath(path);
+    const QString localPath = canonicalLocalPath(path);
     if (localPath.isEmpty()) {
         emit notice(QStringLiteral("Choose a supported local document."), true);
         return;
     }
+    openingOptions_ = options;
     beginOperation();
-    emit openRequested(localPath);
+    emit openRequested(localPath, options, password);
 }
 
-void Office::close()
+QString Office::canonicalLocalPath(const QString &argument) const
+{
+    const QString local = localFilePath(argument);
+    if (local.isEmpty())
+        return {};
+    const QString canonical = QFileInfo(local).canonicalFilePath();
+    return canonical.isEmpty() ? local : canonical;
+}
+
+QVariantList Office::newFormats() const
+{
+    return creationFormats();
+}
+
+QVariantMap Office::preferredOpenOptions(const QString &path) const
+{
+    const QString file = QFileInfo(localFilePath(path)).canonicalFilePath();
+    const QString settingsPath = recentSettingsFile();
+    if (file.isEmpty() || settingsPath.isEmpty())
+        return {};
+    return QSettings(settingsPath, QSettings::IniFormat).value(QStringLiteral("open/") + readingKey(file)).toMap();
+}
+
+QVariantMap Office::describeFile(const QString &path) const
+{
+    QString error;
+    const auto format = detectFormat(localFilePath(path), &error);
+    const QString delimiter = format.id == "tsv" ? QStringLiteral("\t") : format.id == "psv" ? QStringLiteral("|") : QString();
+    return {{"id", format.id}, {"table", format.delimited()}, {"delimiter", delimiter}, {"error", error},
+            {"mimeType", format.mimeTypes.value(0)}, {"editable", !format.save.isEmpty()}};
+}
+
+QVariantMap Office::tablePreview(const QString &path, const QVariantMap &options) const
+{
+    return previewTable(localFilePath(path), options);
+}
+
+QVariantList Office::grammars() const
+{
+    return sourceGrammars();
+}
+
+QString Office::formattedJson(const QString &text) const
+{
+    return text.size() <= 512 * 1024 ? indentJson(text) : text;
+}
+
+QVariantMap Office::textPreview(const QString &path, const QString &codec) const
+{
+    QFile file(canonicalLocalPath(path));
+    if (!QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly))
+        return {{"error", QStringLiteral("Cannot read this text file.")}};
+    const QByteArray bytes = file.read(4096);
+    if (file.error() != QFileDevice::NoError)
+        return {{"error", file.errorString()}};
+    TextEncoding encoding;
+    QString text;
+    if (!encoding.decode(bytes, codec.toLatin1(), &text, !file.atEnd()))
+        return {{"error", QStringLiteral("This sample cannot be decoded using the selected encoding.")}};
+    return {{"text", text.left(480)}, {"encoding", QString::fromLatin1(encoding.name)},
+            {"sampled", !file.atEnd() || text.size() > 480}};
+}
+
+QString Office::defaultFolder() const
+{
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    return QFileInfo(documents).isDir() ? documents : QDir::homePath();
+}
+
+QString Office::containingFolder(const QString &path) const
+{
+    return QFileInfo(path).absolutePath();
+}
+
+QString Office::parentFolder(const QString &path) const
+{
+    QDir directory(path);
+    directory.cdUp();
+    return directory.absolutePath();
+}
+
+QVariantList Office::folders(const QString &path) const
+{
+    QVariantList list;
+    const QDir folder(path);
+    for (const QFileInfo &entry : folder.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot,
+                                                       QDir::Name | QDir::IgnoreCase))
+        list.append(QVariantMap{{"name", entry.fileName()}, {"path", entry.absoluteFilePath()}});
+    return list;
+}
+
+bool Office::fileExists(const QString &folder, const QString &name) const
+{
+    const QFileInfo target(QDir(folder).filePath(name));
+    return target.exists() || target.isSymLink();
+}
+
+void Office::createFile(const QString &folder, const QString &name, const QString &format, bool replace)
+{
+    if (busy_ || !document_.isEmpty())
+        return;
+    const QString extension = QFileInfo(name).suffix().toLower();
+    const auto type = formatForSuffix(extension);
+    if (!QDir::isAbsolutePath(folder) || !validFileName(name, extension)
+            || (format == "custom" ? (type.valid() && !type.source())
+                                  : (type.id != format || !type.create))) {
+        emit notice(QStringLiteral("Enter a valid filename for the selected format."), true);
+        return;
+    }
+    beginOperation();
+    emit createRequested(QDir(folder).filePath(name), format, replace);
+}
+
+QVariantList Office::exportFormats() const
+{
+    QVariantList result;
+    const auto id = document_.value("formatId").toString();
+    const QList<QPair<QString, QString>> options = {
+        {"pdf", "PDF"}, {"png", "Current page or slide as PNG"}, {"docx", "Word document (DOCX)"},
+        {"odt", "OpenDocument text (ODT)"}, {"xlsx", "Excel workbook (XLSX)"},
+        {"ods", "OpenDocument spreadsheet (ODS)"}, {"csv", "Table as CSV"},
+        {"tsv", "Table as TSV"}, {"txt", document_.value("kind").toString() == "slide" ? "Speaker notes (TXT)" : "UTF-8 text"},
+        {"html", "Formatted HTML"}, {"pptx", "PowerPoint presentation (PPTX)"}, {"odp", "OpenDocument presentation (ODP)"}
+    };
+    for (const auto &option : options)
+        if (exportAllowed(id, option.first))
+            result.append(QVariantMap{{"id", option.first}, {"label", option.second}});
+    return result;
+}
+
+void Office::exportFile(const QString &folder, const QString &name, const QString &format, int first, int last,
+                        const QVariant &draft)
+{
+    if (busy_ || document_.isEmpty())
+        return;
+    if (!QDir::isAbsolutePath(folder) || !validFileName(name, format)
+            || !exportAllowed(document_.value("formatId").toString(), format)) {
+        emit notice(QStringLiteral("Choose a valid filename and export format."), true);
+        return;
+    }
+    if (!syncSourceDraft(draft))
+        return;
+    beginOperation();
+    emit exportRequested(QDir(folder).filePath(name), format, first, last);
+}
+
+QVariantMap Office::readingPosition(const QString &path) const
+{
+    const QString settingsPath = recentSettingsFile();
+    if (settingsPath.isEmpty() || path.isEmpty())
+        return {};
+    return QSettings(settingsPath, QSettings::IniFormat).value(readingKey(path)).toMap();
+}
+
+void Office::saveReadingPosition(const QString &path, const QVariantMap &position)
+{
+    if (path.isEmpty() || position.isEmpty())
+        return;
+    const QString settingsPath = recentSettingsFile();
+    if (!settingsPath.isEmpty()) {
+        QSettings settings(settingsPath, QSettings::IniFormat);
+        settings.setValue(readingKey(path), position);
+    }
+}
+
+void Office::close(bool discard)
 {
     if (busy_)
         return;
     beginOperation();
-    emit closeRequested();
+    emit closeRequested(discard);
 }
 
 void Office::edit(const QString &command, const QVariantList &arguments)
@@ -240,24 +526,37 @@ void Office::page(int index)
     }
 }
 
+void Office::requestThumbnail(int page)
+{
+    const auto kind = document_.value("kind").toString();
+    const auto styles = document_.value("details").toMap().value("stylePreviews").toList();
+    const bool supported = page < 0 ? -1 - page < styles.size()
+        : (kind == "slide" || kind == "pdf") && page < document_.value("pageCount").toInt();
+    if (!supported || thumbnails_.contains(QString::number(page)) || thumbnailPending_.contains(page))
+        return;
+    thumbnailPending_.insert(page);
+    emit thumbnailRequested(document_.value("sessionId").toString(), page);
+}
+
 void Office::requestTiles(const QVariantList &viewport)
 {
-    QSet<int> requested;
+    QSet<QString> requested;
     pending_.clear();
     for (const QVariant &value : viewport) {
         const QVariantMap tile = value.toMap();
         const int page = tile.value("page", -1).toInt();
+        const QString key = tile.value("key", QString::number(page)).toString();
         const QSize size = tile.value("size").toSize();
         const QRect area = tile.value("area").toRect().intersected(QRect(QPoint(), size));
-        if (page < 0 || page >= document_.value("pageCount").toInt() || !area.isValid() || requested.contains(page))
+        if (page < 0 || page >= document_.value("pageCount").toInt() || !area.isValid() || key.isEmpty() || requested.contains(key))
             continue;
-        requested.insert(page);
+        requested.insert(key);
         const auto matches = [&](const RenderRequest &item) {
-            return item.token && item.page == page && item.revision == revision_
+            return item.token && item.key == key && item.page == page && item.revision == revision_
                 && item.size == size && item.area.contains(area);
         };
-        if (!matches(rendered_.value(page)) && !matches(rendering_))
-            pending_.enqueue({++frameToken_, page, revision_, size, area});
+        if (!matches(rendered_.value(key)) && !matches(rendering_))
+            pending_.enqueue({++frameToken_, page, revision_, key, size, area});
     }
 
     bool removed = false;
@@ -266,12 +565,12 @@ void Office::requestTiles(const QVariantList &viewport)
             ++it;
         } else {
             provider_->removeFrame(QString::number(it->token));
-            tiles_.remove(QString::number(it.key()));
+            tiles_.remove(it.key());
             it = rendered_.erase(it);
             removed = true;
         }
     }
-    visiblePages_ = requested;
+    visibleTiles_ = requested;
     if (removed)
         emit tilesChanged();
     dispatchFrame();
@@ -287,7 +586,7 @@ void Office::dispatchFrame()
 
 void Office::resetTiles()
 {
-    visiblePages_.clear();
+    visibleTiles_.clear();
     pending_.clear();
     for (const RenderRequest &tile : rendered_)
         provider_->removeFrame(QString::number(tile.token));
@@ -324,8 +623,10 @@ void Office::saveCopy(const QString &name, const QVariant &sourceDraft)
     if (busy_ || document_.isEmpty())
         return;
     const QString clean = name.trimmed();
-    if (!validFileName(clean, document_.value("saveFormat").toString())) {
-        emit notice(QStringLiteral("Enter a filename ending in .%1.").arg(document_.value("saveFormat").toString()), true);
+    const QString suffix = document_.value("saveFormat").toString();
+    if (!validFileName(clean, suffix)) {
+        emit notice(suffix.isEmpty() ? QStringLiteral("Enter a filename without an extension.")
+                                    : QStringLiteral("Enter a filename ending in .%1.").arg(suffix), true);
         return;
     }
     if (!syncSourceDraft(sourceDraft))
@@ -339,9 +640,10 @@ void Office::renameDocument(const QString &name)
     if (busy_ || document_.isEmpty())
         return;
     const QString clean = name.trimmed();
-    const QString extension = document_.value("format").toString();
+    const QString extension = QFileInfo(document_.value("path").toString()).suffix().toLower();
     if (!validFileName(clean, extension)) {
-        emit notice(QStringLiteral("Enter a filename ending in .%1.").arg(extension), true);
+        emit notice(extension.isEmpty() ? QStringLiteral("Enter a filename without an extension.")
+                                       : QStringLiteral("Enter a filename ending in .%1.").arg(extension), true);
         return;
     }
     beginOperation();

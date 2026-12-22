@@ -1,0 +1,123 @@
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -519,6 +519,18 @@
+ 	viewer.navigateToPage = function (page, y) {
+ 		state["navigate"] = { "page": page, "y": (y || 0) * PT_TO_MM };
+ 	};
++	viewer.navigateToLink = function (link) {
++		var address = String(link && link["link"] || "");
++		if (/^#[0-9]+$/.test(address)) {
++			var page = Number(address.slice(1));
++			if (!(page >= 0 && page < viewer.file.pages.length))
++				return;
++			var target = fromPage(page, 0, Number(link["dest"]) || 0);
++			state["navigate"] = {page: page, x: target[0], y: target[1], link: true};
++		} else if (address && address.charAt(0) !== "#") {
++			state["openUrl"] = address;
++		}
++	};
+ 	// Input waits for a repaint in a browser; here pages are drawn when the app asks
+ 	viewer.canInteract = function () { return false !== api.canInteract; };
+ 	// The current search match, shown as the selection (the viewer scrolls to it)
+@@ -606,6 +618,48 @@
+ 	engine["setCurrentPage"] = function (page) {
+ 		if (page >= 0 && page < viewer.file.pages.length)
+ 			viewer.currentPage = page;
++	};
++	engine["pdfLinkAt"] = function (page, x, y) {
++		var rendered = viewer.pagesInfo.pages[page], data = viewer.file.pages[page];
++		if (!rendered || !data)
++			return false;
++		if (rendered.links == null && data.originIndex !== undefined)
++			rendered.links = viewer.file.getLinks(data.originIndex) || [];
++		var point = toViewer(page, x, y);
++		var mouse = AscCommon.global_mouseEvent, oldX = mouse.X, oldY = mouse.Y;
++		try {
++			mouse.X = point[0];
++			mouse.Y = point[1];
++			var link = viewer.getPageLinkByMouse();
++			if (link)
++				viewer.navigateToLink(link);
++			return !!link;
++		} finally {
++			mouse.X = oldX;
++			mouse.Y = oldY;
++		}
++	};
++
++	// Reading view selects PDF glyphs without dispatching form or annotation actions.
++	engine["pdfSelectView"] = function (startPage, startX, startY, endPage, endX, endY, word) {
++		loadText(startPage);
++		var origin = toViewer(startPage, startX, startY);
++		var start = viewer.getPageByCoords2(origin[0], origin[1]);
++		viewer.file.removeSelection();
++		if (!start)
++			return;
++		if (word) {
++			viewer.file.selectWholeWord(start.index, start.x, start.y);
++			return;
++		}
++		loadText(endPage);
++		var target = toViewer(endPage, endX, endY);
++		var end = viewer.getPageByCoords2(target[0], target[1]);
++		if (end) {
++			viewer.file.onMouseDown(start.index, start.x, start.y);
++			viewer.file.onMouseMove(end.index, end.x, end.y);
++			viewer.file.onMouseUp(end.index, end.x, end.y);
++		}
+ 	};
+ 	// Document::RenderTile draws the page from the file and sdkjs' objects unrotated, then turns
+ 	// them: the page by the rotation the editor added, the objects by all
+@@ -899,6 +953,7 @@
+ 			"inkEraser": api.isEraseInkMode(),
+ 			// The combo box or list box being filled: its options to choose from (selectFieldOption)
+ 			"field": choiceField(),
++			"activeField": formInfo(doc.activeForm),
+ 			"annotation": annot ? { "id": annot.GetId(), "type": annot.GetType(), "comment": !!annot.GetContents() } : null,
+ 			"textSelected": viewer.file.isSelectionUse() && !doc.activeDrawing,
+ 			// A text box or its text: the text's formatting applies (formatState)
+@@ -909,6 +964,44 @@
+ 			"drawing": selectedShapes().length > 0
+ 		};
+ 	}
++
++	function formInfo(field) {
++		if (!field || field.IsHidden())
++			return null;
++		var page = field.GetPage(), rect = field.GetRect(), types = AscPDF.FIELD_TYPES;
++		if (page < 0 || !doc.pagesTransform[page])
++			return null;
++		var first = fromPage(page, rect[0], rect[1]), last = fromPage(page, rect[2], rect[3]);
++		var editable = !field.IsReadOnly(), required = field.IsRequired(), type = field.GetType();
++		var value = required && field.GetValue ? field.GetValue() : null;
++		return {
++			id: String(field.GetId()), name: String(field.GetFullName() || ""), page: page,
++			x: Math.min(first[0], last[0]), y: Math.min(first[1], last[1]),
++			width: Math.abs(first[0] - last[0]), height: Math.abs(first[1] - last[1]),
++			required: !!required, empty: !!required && (value == null || value === "Off" || value === "" ||
++				(Array.isArray(value) && value.length === 0)),
++			editable: editable, text: editable && typeof field.IsCanEditText === "function" && field.IsCanEditText() && field.IsInForm(),
++			input: type === types.text || type === types.combobox || type === types.listbox ||
++				type === types.checkbox || type === types.radiobutton
++		};
++	}
++	engine["pdfFields"] = function () {
++		return JSON.stringify(doc.GetAllWidgets().map(formInfo).filter(function (field) { return field && field.input; }));
++	};
++	engine["pdfFocusField"] = function (direction) {
++		finishComposing();
++		if (direction === "clear") {
++			doc.BlurActiveObject();
++			doc.ResetForms([], false);
++		} else if (direction === "previous") {
++			doc.SelectPrevForm();
++		} else if (direction === "next") {
++			doc.SelectNextForm();
++		}
++		var field = formInfo(doc.activeForm);
++		if (field)
++			state["navigate"] = {page: field.page, x: field.x, y: field.y};
++	};
+ 
+ 	function choiceField() {
+ 		var field = doc.activeForm;
