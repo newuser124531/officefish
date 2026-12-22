@@ -19,7 +19,8 @@ bash scripts/build-on-mac.sh
 The build writes the ARM64 RPM, the source archive used by rpmbuild and
 `build.log` under `out/`. It can reuse
 dependencies from previous OfficeFish builds in `~/Developer`.
-The SDK build runs format and engine checks during RPM packaging. Set
+The SDK build audits the pinned npm build dependencies and writes
+`out/npm-audit.json`. It also runs format and engine checks during RPM packaging. Set
 `OFFICEFISH_DEBUG_SMOKE=1` when invoking the build to collect an engine
 backtrace if these checks crash.
 

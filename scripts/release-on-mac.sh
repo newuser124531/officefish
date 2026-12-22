@@ -32,8 +32,9 @@ fi
 
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<EOF
-Private test release. Removes the 2 MiB limit on UTF-8 source files and the
-two-digit table dimension limit. Queues all external file-open requests.
+Private test release. Updates the pinned Euro-Office JavaScript build
+dependencies and requires a clean npm audit before building or reusing
+editor assets.
 
 The attached \`$source_archive\` contains the exact OfficeFish source and build scripts
 used for this RPM. [Upstream sources and licences](https://github.com/$repo/blob/$commit/UPSTREAM.md)

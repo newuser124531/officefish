@@ -27,7 +27,7 @@ packages the pinned ARM64 core build that runs them locally.
 | --- | --- |
 | Euro-Office core, including the converter, runtime libraries and PDF character maps | [Core source](https://github.com/Euro-Office/core/tree/19b0e394daeaa21457ccdc5d8ebfaaa91449b725), [build scripts](https://github.com/Euro-Office/core/tree/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/scripts), [vcpkg dependencies](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/vcpkg.json), [dependency registries and pins](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/vcpkg-configuration.json), [third-party notices](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/3DPARTY.md), [licence texts](https://github.com/Euro-Office/core/tree/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/LICENSES) |
 | Euro-Office C++ editor engine | [editors-engine source and build files](https://github.com/Euro-Office/editors-engine/tree/10d091199fe1449378a691ac5b6a5ddbd1b4f4a4) |
-| Editor JavaScript, themes, SmartArt and chart assets | [sdkjs source and build files](https://github.com/Euro-Office/sdkjs/tree/052ea87a23667d98541df4f5ed28e6b016d6fcca), [sdkjs third-party notices](https://github.com/Euro-Office/sdkjs/blob/052ea87a23667d98541df4f5ed28e6b016d6fcca/3DPARTY.md), [sdkjs-forms source](https://github.com/Euro-Office/sdkjs-forms/tree/114db448704965637c17a9c381e0e7d062a1187c), [OfficeFish webpack configuration](scripts/sdk-webpack.cjs) |
+| Editor JavaScript, themes, SmartArt and chart assets | [sdkjs source and build files](https://github.com/Euro-Office/sdkjs/tree/052ea87a23667d98541df4f5ed28e6b016d6fcca), [sdkjs third-party notices](https://github.com/Euro-Office/sdkjs/blob/052ea87a23667d98541df4f5ed28e6b016d6fcca/3DPARTY.md), [sdkjs-forms source](https://github.com/Euro-Office/sdkjs-forms/tree/114db448704965637c17a9c381e0e7d062a1187c), [OfficeFish webpack configuration](scripts/sdk-webpack.cjs), [audited npm shrinkwrap](packaging/sdkjs-build-shrinkwrap.json) |
 | Fonts and font index | [core-fonts source and font licences](https://github.com/Euro-Office/core-fonts/tree/038caeb8d884ad0ef9805afee1074b41f0f630ca). OfficeFish excludes `ASC.ttf` and builds the font index from the remaining fonts. |
 | Blank DOCX template | [Document templates](https://github.com/Euro-Office/document-templates/tree/7cb6934e648d6d4dacd12aa260286e030cc0883c) |
 | V8 14.6.202.34 | [Source and licence](https://github.com/v8/v8/tree/14.6.202.34), [core build recipe](https://github.com/Euro-Office/core/blob/19b0e394daeaa21457ccdc5d8ebfaaa91449b725/Common/3dParty/v8/nc-build.py) |
@@ -39,7 +39,12 @@ The [ARM64 core build manifest](https://s3.eu-central-4.ionoscloud.com/eo-build-
 corresponds to Git source tree `03922a199b8faa5171454ebfe7a40e1784b7741d`.
 The SDK builder verifies the source tree and the SHA-256 of the downloaded
 core archive. The core build recipes and dependency pins are linked in the
-table. Node.js is used to build the JavaScript and run the test suite.
+table. Node.js and the npm dependencies build the JavaScript and run the test suite.
+The OfficeFish shrinkwrap updates vulnerable versions in the upstream build
+tree. The build audits that lock before reusing or generating editor bundles,
+writes the report to `out/npm-audit.json`, and installs dependencies without
+running package lifecycle scripts. The RPM contains the generated editor
+assets and native runtime.
 
 ## Installed notices
 
