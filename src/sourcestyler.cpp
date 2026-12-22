@@ -3,9 +3,18 @@
 #include <QColor>
 #include <QRegularExpression>
 #include <QTextCharFormat>
+#include <QTextCursor>
 #include <QTextDocument>
 
 namespace {
+QRegularExpression sourcePattern(const QString &query, bool matchCase, bool whole)
+{
+    const auto literal = QRegularExpression::escape(query);
+    const auto pattern = whole ? QStringLiteral("(?<![\\p{L}\\p{M}\\p{N}_])%1(?![\\p{L}\\p{M}\\p{N}_])").arg(literal) : literal;
+    return QRegularExpression(pattern, matchCase ? QRegularExpression::NoPatternOption
+                                                 : QRegularExpression::CaseInsensitiveOption);
+}
+
 class SourceHighlighter : public QSyntaxHighlighter
 {
 public:
@@ -34,7 +43,7 @@ protected:
                 const auto &style = value.startsWith('%') ? comment_ : value.startsWith('\\') ? keyword_ : number_;
                 setFormat(token.capturedStart(), token.capturedLength(), style);
             }
-        } else {
+        } else if (format_ == "md") {
             static const QRegularExpression fence(QStringLiteral(R"(^ {0,3}(`{3,}|~{3,})(.*)$)"));
             static const QRegularExpression heading(QStringLiteral(R"(^\s{0,3}#{1,6}(?:\s|$).*)"));
             static const QRegularExpression inlineCode(QStringLiteral(R"(`+[^`]+`+)"));
@@ -58,10 +67,33 @@ protected:
                     setFormat(span.capturedStart(), span.capturedLength(), string_);
                 }
             }
+        } else if (format_ == "js" || format_ == "ts" || format_ == "json" || format_ == "yaml"
+                 || format_ == "toml" || format_ == "css" || format_ == "xml" || format_ == "html" || format_ == "ini"
+                 || format_ == "jsonc" || format_ == "tsx" || format_ == "env" || format_ == "properties") {
+            highlightStructured(line);
         }
     }
 
 private:
+    void highlightStructured(const QString &line)
+    {
+        static const QRegularExpression code(QStringLiteral(
+            R"CODE((//.*$|/\*.*?\*/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b(?:const|let|var|function|return|class|async|await|import|export|if|else|throw|new|true|false|null|undefined|type|interface|extends|implements)\b)|(\b[0-9][\w.]*))CODE"));
+        static const QRegularExpression data(QStringLiteral(
+            R"DATA((#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|([\w.-]+(?=\s*[:=]))|(\b[0-9][\w.]*))DATA"));
+        static const QRegularExpression markup(QStringLiteral(
+            R"XML((<!--.*?-->)|("[^"]*"|'[^']*')|(</?[\w:-]+|/?>)|(&[\w#]+;))XML"));
+        const bool tags = format_ == "xml" || format_ == "html";
+        const bool configuration = format_ == "yaml" || format_ == "toml" || format_ == "ini" || format_ == "env" || format_ == "properties";
+        auto tokens = (tags ? markup : configuration ? data : code).globalMatch(line);
+        while (tokens.hasNext()) {
+            const auto token = tokens.next();
+            const auto &style = token.capturedLength(1) > 0 ? comment_
+                : token.capturedLength(2) > 0 ? string_ : token.capturedLength(3) > 0 ? keyword_ : number_;
+            setFormat(token.capturedStart(), token.capturedLength(), style);
+        }
+    }
+
     void highlightPython(const QString &line)
     {
         static const QRegularExpression token(QStringLiteral(
@@ -114,4 +146,85 @@ void SourceStyler::install(QQuickTextDocument *document, const QString &format, 
     delete highlighter_;
     if (document)
         highlighter_ = new SourceHighlighter(document->textDocument(), format, dark);
+}
+
+QVariantMap SourceStyler::find(const QString &text, const QString &query, int start,
+                               bool forward, bool matchCase, bool whole) const
+{
+    if (query.isEmpty())
+        return {};
+    const auto expression = sourcePattern(query, matchCase, whole);
+    QRegularExpressionMatch found;
+    if (forward) {
+        found = expression.match(text, qBound(0, start, text.size()));
+        if (!found.hasMatch())
+            found = expression.match(text);
+    } else {
+        auto matches = expression.globalMatch(text);
+        QRegularExpressionMatch last;
+        while (matches.hasNext()) {
+            last = matches.next();
+            if (last.capturedEnd() <= start)
+                found = last;
+        }
+        if (!found.hasMatch())
+            found = last;
+    }
+    return found.hasMatch() ? QVariantMap{{"start", found.capturedStart()}, {"end", found.capturedEnd()}}
+                            : QVariantMap();
+}
+
+int SourceStyler::countMatches(const QString &text, const QString &query, bool matchCase, bool whole) const
+{
+    if (query.isEmpty())
+        return 0;
+    auto matches = sourcePattern(query, matchCase, whole).globalMatch(text);
+    int count = 0;
+    while (matches.hasNext()) {
+        matches.next();
+        ++count;
+    }
+    return count;
+}
+
+int SourceStyler::replace(QQuickTextDocument *document, const QString &text, const QString &query,
+                          const QString &replacement, int first, int last, bool all, bool matchCase, bool whole) const
+{
+    if (!document || !document->textDocument() || query.isEmpty()
+            || document->textDocument()->characterCount() != text.size() + 1)
+        return 0;
+    const auto expression = sourcePattern(query, matchCase, whole);
+    QTextCursor cursor(document->textDocument());
+    if (!all) {
+        if (first < 0 || last <= first || last > text.size())
+            return 0;
+        const auto match = expression.match(text, first);
+        if (!match.hasMatch() || match.capturedStart() != first || match.capturedEnd() != last)
+            return 0;
+        cursor.setPosition(first);
+        cursor.setPosition(last, QTextCursor::KeepAnchor);
+        cursor.insertText(replacement);
+        return 1;
+    }
+
+    // Build the replacement from the original ranges so inserted text is never searched again.
+    auto matches = expression.globalMatch(text);
+    QString output;
+    int offset = 0;
+    int count = 0;
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        output += text.midRef(offset, match.capturedStart() - offset);
+        output += replacement;
+        offset = match.capturedEnd();
+        ++count;
+    }
+    if (count) {
+        output += text.midRef(offset);
+        cursor.beginEditBlock();
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(output);
+        cursor.endEditBlock();
+    }
+    return count;
 }

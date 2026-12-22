@@ -59,3 +59,28 @@ preserves the original licence texts for V8, ICU and the core Hunspell build.
 
 The Word 97 file in `tests/fixtures` contains two original plain-text test
 paragraphs. It is included in the source archive for the round-trip tests.
+
+
+## Local engine patch
+
+[`packaging/patches/protected-documents.patch`](packaging/patches/protected-documents.patch)
+passes PDF passwords to the engine's native reader and uses the upstream
+Office format checker to recognise password-protected OOXML. The engine links
+to the bundled `libx2tlib.so`, which supplies that checker. The build applies
+the patch to a temporary copy of the exact pinned editors-engine source and
+keeps the original checkout available for integrity checks.
+
+[`packaging/patches/editor-controls.patch`](packaging/patches/editor-controls.patch)
+connects additional native controls to the pinned editor APIs for text case,
+spacing, paragraph indentation, comment editing and spreadsheet merge checks.
+
+## Source diagnostics
+
+- [Tree-sitter JavaScript v0.23.1](https://github.com/tree-sitter/tree-sitter-javascript/tree/v0.23.1)
+  and [TypeScript v0.23.2](https://github.com/tree-sitter/tree-sitter-typescript/tree/v0.23.2)
+  supply the offline JavaScript, JSX, TypeScript and TSX grammars. The original MIT
+  licence notices are in the corresponding directories in third_party.
+- [LibYAML 0.2.5](https://github.com/yaml/libyaml/tree/0.2.5) supplies the YAML event
+  parser. Its MIT licence is in third_party/libyaml/License.
+- [toml++ 3.4.0](https://github.com/marzer/tomlplusplus/tree/v3.4.0) supplies the TOML
+  parser. Its MIT licence is in third_party/tomlplusplus/LICENSE.

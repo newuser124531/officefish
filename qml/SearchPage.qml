@@ -6,6 +6,8 @@ Page {
     allowedOrientations: Orientation.All
     property bool matchCase: false
     property bool whole: false
+    property bool replaceAllowed: true
+    property var showMatch
     readonly property var result: office.document.search || ({})
     readonly property bool ready: query.text.trim().length > 0 && !office.busy
 
@@ -15,6 +17,8 @@ Page {
     }
 
     function replace(all) {
+        if (!replaceAllowed)
+            return
         Qt.inputMethod.hide()
         office.edit("replace", [query.text, replacement.text, matchCase, whole, all])
     }
@@ -26,7 +30,7 @@ Page {
             id: contents
             width: parent.width
             spacing: Theme.paddingSmall
-            PageHeader { title: "Find and replace" }
+            PageHeader { title: searchPage.replaceAllowed ? "Find and replace" : "Find text" }
             TextField {
                 id: query
                 width: parent.width
@@ -40,6 +44,7 @@ Page {
             TextField {
                 id: replacement
                 width: parent.width
+                visible: searchPage.replaceAllowed
                 label: "Replace with"
                 placeholderText: label
                 softwareInputPanelEnabled: true
@@ -58,8 +63,19 @@ Page {
             }
             ToolRow { title: "Find next"; enabled: searchPage.ready; onClicked: searchPage.search(true) }
             ToolRow { title: "Find previous"; enabled: searchPage.ready; onClicked: searchPage.search(false) }
-            ToolRow { title: "Replace"; enabled: searchPage.ready; onClicked: searchPage.replace(false) }
-            ToolRow { title: "Replace all"; enabled: searchPage.ready; onClicked: searchPage.replace(true) }
+            ToolRow {
+                title: "Show match in document"
+                visible: !!searchPage.showMatch
+                enabled: !office.busy && searchPage.result.count > 0
+                onClicked: {
+                    var show = searchPage.showMatch
+                    var index = office.document.page
+                    pageStack.pop()
+                    show(index)
+                }
+            }
+            ToolRow { title: "Replace"; visible: searchPage.replaceAllowed; enabled: searchPage.ready; onClicked: searchPage.replace(false) }
+            ToolRow { title: "Replace all"; visible: searchPage.replaceAllowed; enabled: searchPage.ready; onClicked: searchPage.replace(true) }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x

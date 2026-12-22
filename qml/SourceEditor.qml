@@ -5,8 +5,10 @@ import OfficeFish 1.0
 PinchArea {
     id: view
     property var document: ({})
+    readonly property string currentGrammar: document.sourceGrammar || document.formatId || ""
     property bool editing
     property bool formatted
+    property bool wrapLines: true
     property bool live
     property bool continuous: true
     property bool allowBackSwipe: false
@@ -15,6 +17,8 @@ PinchArea {
     property string loadedPath: ""
     property var lineStarts: [0]
     readonly property alias draft: editor.text
+    readonly property alias canUndo: editor.canUndo
+    readonly property alias canRedo: editor.canRedo
     readonly property bool pending: live && loadedPath === (document.sessionId || document.path)
                                     && editor.text !== (document.sourceText || "")
     readonly property bool dark: Theme.primaryColor.r + Theme.primaryColor.g + Theme.primaryColor.b > 1.5
@@ -83,7 +87,7 @@ PinchArea {
     }
 
     function restyle() {
-        syntax.install(editor.textDocument, document.format || "", dark)
+        syntax.install(editor.textDocument, currentGrammar, dark)
     }
 
     function syncDocument() {
@@ -107,6 +111,48 @@ PinchArea {
             textUpdate(editor.text)
     }
 
+    function formatJson() {
+        var formattedText = office.formattedJson(editor.text)
+        if (formattedText !== editor.text) {
+            var caret = editor.cursorPosition
+            editor.remove(0, editor.length)
+            editor.insert(0, formattedText)
+            editor.cursorPosition = Math.min(caret, editor.length)
+            flush()
+        }
+    }
+
+    function findText(query, forward, matchCase, whole) {
+        var offset = forward ? editor.selectionEnd : editor.selectionStart
+        var match = syntax.find(editor.text, query, offset, forward, matchCase, whole)
+        if (match.start === undefined)
+            return false
+        editor.select(match.start, match.end)
+        code.contentY = Math.max(0, Math.min(code.contentHeight - code.height,
+            editor.positionToRectangle(match.start).y - Theme.paddingMedium))
+        return true
+    }
+
+    function countMatches(query, matchCase, whole) {
+        return syntax.countMatches(editor.text, query, matchCase, whole)
+    }
+
+    function replaceText(query, value, all, matchCase, whole) {
+        if (!editing)
+            return 0
+        var count = syntax.replace(editor.textDocument, editor.text, query, value,
+                                   editor.selectionStart, editor.selectionEnd, all, matchCase, whole)
+        if (count > 0) {
+            flush()
+            if (!all)
+                findText(query, true, matchCase, whole)
+        }
+        return count
+    }
+
+    function undoText() { if (editing) { editor.undo(); flush() } }
+    function redoText() { if (editing) { editor.redo(); flush() } }
+
     function goToLine(line) {
         rebuildLineStarts()
         if (line > 0 && line <= lineStarts.length) {
@@ -116,6 +162,7 @@ PinchArea {
         }
     }
 
+    onCurrentGrammarChanged: if (live) restyle()
     onDocumentChanged: syncDocument()
     onLiveChanged: syncDocument()
     onDarkChanged: if (live) restyle()
@@ -143,9 +190,9 @@ PinchArea {
         visible: !view.formatted
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: width
+        contentWidth: view.wrapLines ? width : Math.max(width, editor.x + editor.contentWidth + Theme.paddingSmall)
         contentHeight: Math.max(height, editor.contentHeight + 2 * Theme.paddingSmall)
-        flickableDirection: Flickable.VerticalFlick
+        flickableDirection: view.wrapLines ? Flickable.VerticalFlick : Flickable.AutoFlickDirection
         onMovementEnded: view.snapSection()
 
         TextEdit {
@@ -160,7 +207,7 @@ PinchArea {
             selectedTextColor: Theme.primaryColor
             font.family: "monospace"
             font.pixelSize: Math.max(8, Math.round(Theme.fontSizeSmall * view.zoom))
-            wrapMode: TextEdit.Wrap
+            wrapMode: view.wrapLines ? TextEdit.Wrap : TextEdit.NoWrap
             textFormat: TextEdit.PlainText
             readOnly: !view.editing
             selectByMouse: false

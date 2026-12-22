@@ -7,7 +7,7 @@ Item {
     readonly property var doc: office.document
     readonly property bool sheet: doc.kind === "sheet"
     readonly property bool rich: !sheet && doc.format !== "txt"
-    readonly property bool workbook: sheet && doc.format !== "csv"
+    readonly property bool workbook: sheet && !doc.delimited
     readonly property var structure: doc.structure || ({})
     readonly property var details: doc.details || ({})
     property var chooseFunction
@@ -26,6 +26,47 @@ Item {
 
     Component { id: choicePage; ChoicePage {} }
     Component { id: searchPage; SearchPage {} }
+    Component { id: measurement; MeasurementDialog {} }
+    Component { id: pageSetup; PageSetup {} }
+    Component {
+        id: mergeDialog
+        Dialog {
+            allowedOrientations: Orientation.All
+            readonly property var check: tools.details.mergeCheck || ({})
+            canAccept: !office.busy && !!check.valid
+            Component.onCompleted: tools.edit("mergeCheck")
+            onAccepted: tools.edit("setMerge", [true, !!check.losesData])
+            Column {
+                width: parent.width
+                DialogHeader { title: "Merge selected cells?"; acceptText: "Merge" }
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * x
+                    wrapMode: Text.Wrap
+                    text: office.busy ? "Checking the selection…"
+                        : !check.valid ? "Select one rectangular range of at least two cells."
+                        : check.losesData ? "Merging this range can remove values or comments. The first value is kept."
+                        : "Combine the selected cells."
+                }
+            }
+        }
+    }
+    Component {
+        id: reviewAllDialog
+        Dialog {
+            allowedOrientations: Orientation.All
+            property bool acceptingChanges: true
+            canAccept: !office.busy
+            onAccepted: tools.edit("reviewAction", [acceptingChanges ? "acceptAll" : "rejectAll"])
+            Column {
+                width: parent.width
+                DialogHeader {
+                    title: acceptingChanges ? "Accept all tracked changes?" : "Reject all tracked changes?"
+                    acceptText: acceptingChanges ? "Accept all" : "Reject all"
+                }
+            }
+        }
+    }
     Component {
         id: tableDialog
         Dialog {
@@ -192,7 +233,8 @@ Item {
                     {label:"Insert row above", value:"rowAbove"}, {label:"Insert row below", value:"rowBelow"},
                     {label:"Insert column left", value:"columnLeft"}, {label:"Insert column right", value:"columnRight"},
                     {label:"Delete row", value:"deleteRow"}, {label:"Delete column", value:"deleteColumn"},
-                    {label:"Merge cells", value:"merge"}, {label:"Split cell", value:"split"}
+                    {label:"Merge cells", value:"merge"}, {label:"Split cell", value:"split"},
+                    {label:"Select table", value:"select"}, {label:"Delete table", value:"deleteTable"}
                 ], "tableAction")
             }
             ToolRow {
@@ -200,8 +242,23 @@ Item {
                 visible: tools.rich
                 onClicked: tools.pick(title, [
                     {label:"Line break", value:"line"}, {label:"Page break", value:"page"},
-                    {label:"Section break", value:"sectionNextPage"}
+                    {label:"Column break", value:"column"}, {label:"Section break on next page", value:"sectionNextPage"},
+                    {label:"Continuous section break", value:"sectionContinuous"}
                 ], "insertBreak")
+            }
+            ToolRow { title: "Page setup"; visible: tools.rich; onClicked: pageStack.push(pageSetup) }
+            ToolRow {
+                title: "Insert or update table of contents"
+                visible: tools.rich
+                onClicked: pageStack.push(choicePage, {title:title, choices:[{label:"Insert", value:"addTableOfContents"},
+                    {label:"Update", value:"updateTableOfContents"}], choose:function(command) { tools.edit(command) }})
+            }
+            ToolRow {
+                title: "Footnotes and endnotes"
+                visible: tools.rich
+                onClicked: pageStack.push(choicePage, {title:title, choices:[{label:"Insert footnote", value:"addFootnote"},
+                    {label:"Insert endnote", value:"addEndnote"}, {label:"Return to note reference", value:"endNoteEditing"}],
+                    choose:function(command) { tools.edit(command) }})
             }
             SectionTitle { text: "Review"; visible: tools.rich }
             ToolRow {
@@ -218,6 +275,22 @@ Item {
                     {label:"Next change", value:"next"}, {label:"Previous change", value:"previous"},
                     {label:"Accept selected change", value:"accept"}, {label:"Reject selected change", value:"reject"}
                 ], "reviewAction")
+            }
+            ToolRow {
+                title: "Review display"
+                visible: tools.rich
+                onClicked: tools.pick(title, [{label:"Markup", value:0}, {label:"Final", value:1},
+                    {label:"Original", value:2}], "setReviewMode")
+            }
+            ToolRow {
+                title: "Accept all tracked changes"
+                visible: tools.rich && !!tools.structure.hasChanges
+                onClicked: pageStack.push(reviewAllDialog)
+            }
+            ToolRow {
+                title: "Reject all tracked changes"
+                visible: tools.rich && !!tools.structure.hasChanges
+                onClicked: pageStack.push(reviewAllDialog, {acceptingChanges:false})
             }
             SectionTitle { text: "Cells"; visible: tools.sheet }
             ToolRow {
@@ -253,6 +326,42 @@ Item {
                 visible: tools.sheet
                 onClicked: tools.edit("fillSelection")
             }
+            ToolRow { title: "Merge selected cells"; visible: tools.workbook; onClicked: pageStack.push(mergeDialog) }
+            ToolRow { title: "Unmerge selected cells"; visible: tools.workbook; onClicked: tools.edit("setMerge", [false, false]) }
+            ToolRow {
+                title: "Column width"
+                visible: tools.workbook
+                onClicked: {
+                    var edges = tools.doc.columnEdges || []
+                    var width = edges[tools.doc.column + 1] - edges[tools.doc.column]
+                    var dialog = pageStack.push(measurement, {title:title, firstLabel:"Width (mm)",
+                        initialFirst:width > 0 ? width : 20, minimum:0.1, maximum:1000})
+                    dialog.applied.connect(function(value) { tools.edit("setColumnWidth", [value]) })
+                }
+            }
+            ToolRow {
+                title: "Row height"
+                visible: tools.workbook
+                onClicked: {
+                    var edges = tools.doc.rowEdges || []
+                    var height = edges[tools.doc.row + 1] - edges[tools.doc.row]
+                    var dialog = pageStack.push(measurement, {title:title, firstLabel:"Height (mm)",
+                        initialFirst:height > 0 ? height : 5, minimum:0.36, maximum:144.46})
+                    dialog.applied.connect(function(value) { tools.edit("setRowHeight", [value]) })
+                }
+            }
+            ToolRow {
+                title: "Row visibility"
+                visible: tools.workbook
+                onClicked: tools.pick(title, [{label:"Hide selected rows", value:true},
+                    {label:"Show rows in the selection", value:false}], "hideRows")
+            }
+            ToolRow {
+                title: "Column visibility"
+                visible: tools.workbook
+                onClicked: tools.pick(title, [{label:"Hide selected columns", value:true},
+                    {label:"Show columns in the selection", value:false}], "hideColumns")
+            }
             ToolRow {
                 title: "Fit column width to content"
                 visible: tools.workbook
@@ -265,6 +374,8 @@ Item {
                 detail: tools.doc.cellAddress || ""
                 onClicked: tools.edit("freezePanes", [tools.doc.column, tools.doc.row])
             }
+            ToolRow { title: "Freeze top row"; visible: tools.workbook; onClicked: tools.edit("freezePanes", [0, 1]) }
+            ToolRow { title: "Freeze first column"; visible: tools.workbook; onClicked: tools.edit("freezePanes", [1, 0]) }
             ToolRow {
                 title: "Unfreeze rows and columns"
                 visible: tools.workbook

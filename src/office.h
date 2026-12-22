@@ -34,6 +34,7 @@ class Office final : public QObject
     Q_PROPERTY(bool operationPending READ operationPending NOTIFY operationPendingChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(QVariantMap tiles READ tiles NOTIFY tilesChanged)
+    Q_PROPERTY(QVariantMap thumbnails READ thumbnails NOTIFY thumbnailsChanged)
     Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
 
 public:
@@ -44,12 +45,33 @@ public:
     bool operationPending() const { return !operations_.isEmpty(); }
     int revision() const { return revision_; }
     QVariantMap tiles() const { return tiles_; }
+    QVariantMap thumbnails() const { return thumbnails_; }
     QVariantList recentFiles() const;
 
-    Q_INVOKABLE void open(const QString &path);
+    Q_INVOKABLE void open(const QString &path, const QVariantMap &options, const QString &password);
+    Q_INVOKABLE QString canonicalLocalPath(const QString &argument) const;
+    Q_INVOKABLE QVariantList newFormats() const;
+    Q_INVOKABLE QVariantList exportFormats() const;
+    Q_INVOKABLE QVariantMap preferredOpenOptions(const QString &path) const;
+    Q_INVOKABLE QVariantMap describeFile(const QString &path) const;
+    Q_INVOKABLE QVariantMap tablePreview(const QString &path, const QVariantMap &options) const;
+    Q_INVOKABLE QVariantList grammars() const;
+    Q_INVOKABLE QString formattedJson(const QString &text) const;
+    Q_INVOKABLE QVariantMap textPreview(const QString &path, const QString &codec) const;
+    Q_INVOKABLE QString defaultFolder() const;
+    Q_INVOKABLE QString containingFolder(const QString &path) const;
+    Q_INVOKABLE QString parentFolder(const QString &path) const;
+    Q_INVOKABLE QVariantList folders(const QString &path) const;
+    Q_INVOKABLE bool fileExists(const QString &folder, const QString &name) const;
+    Q_INVOKABLE void createFile(const QString &folder, const QString &name, const QString &format, bool replace);
+    Q_INVOKABLE void exportFile(const QString &folder, const QString &name, const QString &format,
+                               int first, int last, const QVariant &draft);
+    Q_INVOKABLE QVariantMap readingPosition(const QString &path) const;
+    Q_INVOKABLE void saveReadingPosition(const QString &path, const QVariantMap &position);
     Q_INVOKABLE void close();
     Q_INVOKABLE void edit(const QString &command, const QVariantList &arguments = QVariantList());
     Q_INVOKABLE void page(int index);
+    Q_INVOKABLE void requestThumbnail(int page);
     Q_INVOKABLE void requestTiles(const QVariantList &viewport);
     Q_INVOKABLE void input(const QString &command, const QVariantList &arguments);
     Q_INVOKABLE void synchronizeInput();
@@ -65,12 +87,18 @@ signals:
     void operationPendingChanged();
     void revisionChanged();
     void tilesChanged();
+    void thumbnailsChanged();
+    void thumbnailRequested(const QString &session, int page);
     void recentFilesChanged();
     void notice(const QString &message, bool error);
     void operationCompleted(bool error);
     void fileSaved(const QString &path);
     void printReady(const QString &path);
-    void openRequested(const QString &path);
+    void passwordNeeded(const QString &path, bool retry);
+    void fileExported(const QString &path);
+    void openRequested(const QString &path, const QVariantMap &options, const QString &password);
+    void createRequested(const QString &path, const QString &format, bool replace);
+    void exportRequested(const QString &path, const QString &format, int first, int last);
     void closeRequested();
     void editRequested(const QString &command, const QVariantList &arguments);
     void pageRequested(int page);
@@ -84,6 +112,7 @@ private:
         int token = 0;
         int page = 0;
         int revision = 0;
+        QString key;
         QSize size;
         QRect area;
     };
@@ -103,9 +132,13 @@ private:
     int frameToken_ = 0;
     RenderRequest rendering_;
     QQueue<RenderRequest> pending_;
-    QSet<int> visiblePages_;
-    QHash<int, RenderRequest> rendered_;
+    QSet<QString> visibleTiles_;
+    QHash<QString, RenderRequest> rendered_;
     QQueue<bool> operations_;
     QVariantMap tiles_;
+    QVariantMap thumbnails_;
+    QQueue<int> thumbnailOrder_;
+    QSet<int> thumbnailPending_;
     QStringList recentPaths_;
+    QVariantMap openingOptions_;
 };

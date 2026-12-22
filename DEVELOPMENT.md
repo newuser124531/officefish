@@ -23,6 +23,8 @@ The SDK build audits the pinned npm build dependencies and writes
 `out/npm-audit.json`. It also runs format and engine checks during RPM packaging. Set
 `OFFICEFISH_DEBUG_SMOKE=1` when invoking the build to collect an engine
 backtrace if these checks crash.
+If the office fidelity check fails, the build saves the generated test documents
+in `out/office-fidelity-<version>-<release>.tar.gz` for inspection.
 
 With Developer Mode and SSH enabled on the Jolla, set
 `JOLLA_SSH_TARGET` to the phone’s SSH target in `defaultuser@host` form.
@@ -71,11 +73,23 @@ filesystem.
 
 ## Device checks
 
-Open local samples in airplane mode. Check native **Open with** and
-**Open in OfficeFish** with OfficeFish closed and already running. Edit and
-reopen a DOCX, enter a reference formula in XLSX or ODS, add and edit a PDF
-note, and switch between Markdown code and preview. Verify the unsaved-changes
-prompt, recent files after restart, and share and print handoff.
+Install the 0.2.5 prerelease over 0.2.4 through Harpoon with
+prereleases enabled. Open local samples in flight mode.
+
+| Check | Expected result |
+| --- | --- |
+| Picker, native **Open with**, **Share** and recent files | Each entry point opens the same local document. Multiple file requests queue while editing. Cancelling leaves the active document and edits intact. |
+| Create document and duplicate confirmation | Choose Text document, switch to Spreadsheet, then choose a format from each group. Create and reopen DOCX, ODT, RTF, XLSX, ODS, CSV, TSV, TXT, MD and a custom source name without an extension. Try an existing name in a writable folder and then cancel. |
+| Same-format save and export | Edit and reopen DOCX, ODT, XLSX, ODS, RTF and XLS. Export a legacy DOC as DOCX or ODT. Reopen exported files in an independent reader. |
+| Spreadsheet formula | Enter a formula with the keyboard open. Tap a cell, select a range and switch sheets to insert a reference. Commit and reopen the workbook. Cancel a second formula. |
+| Table import | Check a UTF-16 TSV, a pipe-separated file, and a semicolon CSV with decimal commas and quoted line breaks. Save a change and check the raw file. |
+| Reading mode | Open a long PDF or document. Change modes from the toolbar and directly from Document options. The menu should stay open and the page should stay in place. Close and reopen the document. Check the restored mode, page, zoom and offset. Add and edit a note in an unprotected PDF. |
+| Password | Use a missing, wrong and correct password on a supported DOCX, XLSX, PPTX and PDF. Check that the input files stay intact. The SDK fixture password is officefish-fixture. |
+| Presentations | Open PPTX and ODP. Swipe, tap a thumbnail, read notes, rotate the phone and export a slide to PNG or a PDF range. |
+| Source | Create and reopen JS, CSS, PY, TEX, JSON and Markdown. Check encoding, wrapping and diagnostics. Find whole words with mixed case, preview the replacement count, replace all and undo. Verify that Markdown previews and exports still work in flight mode. |
+| Document formatting and comments | Change page setup, paragraph spacing, direction and indentation. Add a comment on selected text, edit it, reply, resolve and reopen it. Save a DOCX and inspect the reopened document. |
+| Workbook tools | Merge cells with and without data in the selection, confirm the warning, and undo. Check cell alignment, rotation, row and column sizes and freezing in XLSX and ODS. |
+| Output | Reopen the generated PDF, PNG and HTML, share the generated file and send a PDF to an installed print target. |
 
 Collect relevant logs using the Jolla’s SSH address. Review the output for
 file paths or other private details before sharing it.
@@ -86,15 +100,32 @@ ssh "$JOLLA_SSH_TARGET" 'journalctl --user -b --no-pager | grep -Ei "harbour-off
 
 ## Maintainer releases
 
-With GitHub CLI signed in as the repository owner, run the following command
-to build and publish a prerelease to the private `officefish-dev` repository.
-The script checks its visibility and tags the matching source commit.
+For the public test release, run the following command from the
+versioned source ZIP on the Mac. GitHub CLI must be signed in as the
+repository owner.
 
 ```sh
-bash scripts/release-on-mac.sh
+bash scripts/prerelease-on-mac.sh
 ```
 
-For a source-only update to the development repository, use
-`bash scripts/publish-private.sh`. The public `officefish` repository
-carries stable releases. Publish the exact RPM source archive and checksums
-alongside its RPM. Update `Version` in the RPM spec for each release.
+The script uses the existing ARM64 SDK, checks the source archive and RPM,
+tags the exact built source and publishes a prerelease with the package,
+source and SHA-256 manifest. It verifies the downloads after publishing.
+The default branch is left at its existing revision.
+
+The RPM build runs MIME registry, source and encoding, licence, and
+Euro-Office smoke checks. The SDK runs the password and presentation checks
+against the pinned engine. The local release scan checks source and RPM
+paths, package headers and selected private metadata patterns. The device
+checks above cover installed Sailfish and Harpoon behaviour.
+
+## P0 acceptance checks
+
+| Tracker items | Packaged verification and device checks |
+| --- | --- |
+| 001, 002, 109, 121 | Compare the desktop MIME declarations with the registry. Run the numbered extension fixtures and test duplicate opens, Save a copy and open, and protected input on the Jolla. An arbitrary custom suffix uses the in-app plain-text route. Sailfish selects apps using its own MIME database. |
+| 007, 163, 184 | Preview a UTF-16 table with a long quoted record, change the decimal mark, create a TAB alias, and reopen after a grid edit. Check the encoding preview, BOM and line endings with TXT, TEXT and LOG. |
+| 120, 146 | The RPM runs format, licence and engine checks. Confirm a bad password prompt, an unsupported input, a corrupt input and a write failure on the device. The publisher downloads and checks the public release assets. Finish the upgrade through Harpoon. |
+| 137 | The jump regression exercises the same clamped offset for two adjacent destinations. On the Jolla, jump, change viewing mode, zoom, close and reopen. |
+| 143, 152, 161, 162 | Rich fixtures cover A4 layout, headings, tables, links, charts, frozen panes, typed cells, formulas and active-sheet export. Reopen outputs independently. Check the guarded XLS save on a basic workbook and use a modern export for a workbook outside the verified subset. |
+| 187, 188 | Check manual source syntax, diagnostics, outlines and JSON indentation. Reopen source files and verify that untouched text retains the original byte sequence. |

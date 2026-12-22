@@ -6,6 +6,7 @@ Item {
     implicitHeight: contents.height + Theme.paddingLarge
     readonly property var doc: office.document
     readonly property bool sheet: doc.kind === "sheet"
+    readonly property bool workbook: sheet && !doc.delimited
     readonly property var format: doc.formatting || ({})
     readonly property var details: doc.details || ({})
     readonly property var sizes: [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26,
@@ -26,8 +27,15 @@ Item {
                            choose: function(next) { edit(command, [next]) }})
     }
 
+    function measure(title, label, initial, min, max, command, scale) {
+        var dialog = pageStack.push(measurement, {title:title, firstLabel:label, initialFirst:initial,
+            minimum:min, maximum:max})
+        dialog.applied.connect(function(value) { edit(command, [value * (scale || 1)]) })
+    }
+
     Component { id: choicePage; ChoicePage {} }
     Component { id: colourPage; ColourPage {} }
+    Component { id: measurement; MeasurementDialog {} }
     Component.onCompleted: office.edit("formatDetails", [])
 
     SilicaFlickable {
@@ -58,12 +66,14 @@ Item {
                     {label:"Italic", property:"Italic", command:"setItalic"},
                     {label:"Underline", property:"Underline", command:"setUnderline"},
                     {label:"Strikethrough", property:"Strikeout", command:"setStrikeout"},
+                    {label:"All caps", property:"Caps", command:"setCaps", word:true},
+                    {label:"Small caps", property:"SmallCaps", command:"setSmallCaps", word:true},
                     {label:"Subscript", baseline:2, value:1, command:"setBaseline"},
                     {label:"Superscript", baseline:1, value:2, command:"setBaseline"}
                 ]
                 delegate: ToolRow {
                     title: modelData.label
-                    visible: !formatPage.sheet || modelData.baseline === undefined
+                    visible: !formatPage.sheet || (!modelData.word && modelData.baseline === undefined)
                     selected: modelData.baseline === undefined ? !!format[modelData.property]
                                                                : format.VertAlign === modelData.baseline
                     detail: selected ? "On" : "Off"
@@ -76,6 +86,19 @@ Item {
                 title: "Text colour"
                 detail: format.Color ? "#" + format.Color : "Automatic"
                 onClicked: colour(title, format.Color, "Automatic", "setTextColor")
+            }
+            ToolRow {
+                title: "Change case"
+                visible: !sheet
+                onClicked: pick(title, [{label:"Sentence case", value:"sentence"}, {label:"lowercase", value:"lower"},
+                    {label:"UPPERCASE", value:"upper"}, {label:"Capitalise Each Word", value:"title"},
+                    {label:"Toggle case", value:"toggle"}], undefined, "changeLetterCase")
+            }
+            ToolRow {
+                title: "Letter spacing"
+                visible: !sheet
+                onClicked: measure(title, "Spacing (pt)", (format.LetterSpacing || 0) * 72 / 25.4,
+                    -20, 100, "setLetterSpacing", 25.4 / 72)
             }
             ToolRow {
                 title: sheet ? "Cell fill" : "Highlight"
@@ -107,6 +130,56 @@ Item {
                 ], choose: function(value) { edit("setLineSpacing", [1, value]) }})
             }
             ToolRow {
+                title: "Precise line spacing"
+                visible: !sheet
+                onClicked: pageStack.push(choicePage, {title: title, choices: [
+                    {label:"At least", value:0}, {label:"Multiple", value:1}, {label:"Exactly", value:2}
+                ], choose: function(rule) {
+                    var dialog = pageStack.push(measurement, {title:"Line spacing",
+                        firstLabel: rule === 1 ? "Lines" : "Points", initialFirst: rule === 1 ? 1 : 12,
+                        minimum: 0.1, maximum: rule === 1 ? 10 : 600})
+                    dialog.applied.connect(function(value) { edit("setLineSpacing", [rule, rule === 1 ? value : value * 25.4 / 72]) })
+                }})
+            }
+            ToolRow {
+                title: "Spacing before and after"
+                visible: !sheet
+                onClicked: {
+                    var dialog = pageStack.push(measurement, {title:title, firstLabel:"Before (pt)", secondLabel:"After (pt)",
+                        initialFirst: Math.max(0, format.SpacingBefore || 0) * 72 / 25.4,
+                        initialSecond: Math.max(0, format.SpacingAfter || 0) * 72 / 25.4, maximum:600})
+                    dialog.applied.connect(function(before, after) { edit("setParagraphSpacing", [before * 25.4 / 72, after * 25.4 / 72]) })
+                }
+            }
+            ToolRow {
+                title: "First-line or hanging indent"
+                visible: !sheet
+                onClicked: measure(title, "First line (mm, negative for hanging)", format.FirstLine || 0,
+                    -200, 200, "setFirstLineIndent")
+            }
+            ToolRow {
+                title: "Left indent"
+                visible: !sheet
+                onClicked: measure(title, "Left indent (mm)", format.IndentLeft || 0, -200, 200, "setLeftIndent")
+            }
+            ToolRow {
+                title: "Right indent"
+                visible: !sheet
+                onClicked: measure(title, "Right indent (mm)", format.IndentRight || 0, -200, 200, "setRightIndent")
+            }
+            ToolRow {
+                title: "Paragraph background"
+                visible: !sheet
+                detail: format.Shading ? "#" + format.Shading : "None"
+                onClicked: colour(title, format.Shading, "No colour", "setParagraphShading")
+            }
+            ToolRow {
+                title: "Reading direction"
+                visible: !sheet || workbook
+                onClicked: pick(title, [{label:"Left to right", value:false}, {label:"Right to left", value:true}],
+                    sheet ? undefined : !!format.Rtl, "setRtl")
+            }
+            ToolRow {
                 title: "Lists"
                 visible: !sheet
                 onClicked: pageStack.push(choicePage, {title: title, choices: [
@@ -125,7 +198,26 @@ Item {
                 visible: !sheet
                 onClicked: edit("clearFormatting")
             }
-            SectionTitle { text: "Cells"; visible: sheet && doc.format !== "csv" }
+            SectionTitle { text: "Cells"; visible: workbook }
+            ToolRow {
+                title: "Horizontal alignment"
+                visible: workbook
+                onClicked: pick(title, [{label:"Left", value:1}, {label:"Centre", value:2}, {label:"Right", value:0},
+                    {label:"Justify", value:3}], undefined, "setAlign")
+            }
+            ToolRow {
+                title: "Vertical alignment"
+                visible: workbook
+                onClicked: pick(title, [{label:"Top", value:4}, {label:"Middle", value:1}, {label:"Bottom", value:0}],
+                    undefined, "setVerticalAlign")
+            }
+            ToolRow {
+                title: "Text orientation"
+                visible: workbook
+                onClicked: pick(title, [{label:"Horizontal", value:0}, {label:"Tilt up", value:45},
+                    {label:"Tilt down", value:-45}, {label:"Rotate up", value:90}, {label:"Rotate down", value:-90},
+                    {label:"Stacked letters", value:255}], undefined, "setTextAngle")
+            }
             ToolRow {
                 title: "Number format"
                 visible: sheet && doc.format !== "csv"

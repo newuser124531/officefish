@@ -1,5 +1,5 @@
 Name:           harbour-officefish
-Version:        0.2.3
+Version:        0.2.5
 Release:        1
 Summary:        Offline document editing for Sailfish OS
 License:        AGPL-3.0-only
@@ -10,6 +10,7 @@ BuildRequires:  cmake
 BuildRequires:  gcc-c++
 BuildRequires:  ninja
 BuildRequires:  pkgconfig(sailfishapp)
+BuildRequires:  zlib-devel
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5DBus)
 BuildRequires:  pkgconfig(Qt5Gui)
@@ -32,13 +33,18 @@ with the upstream source references.
 %build
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=%{_prefix} \
     -DOFFICEFISH_VENDOR=%{_officefish_vendor} -DOFFICEFISH_LICENCE_DIR=%{_officefish_licences} \
-    -DOFFICEFISH_RUNTIME_DIR=%{_officefish_runtime} -DEO_ENGINE_TOOLS=ON
+    -DOFFICEFISH_RUNTIME_DIR=%{_officefish_runtime} -DEO_ENGINE_TOOLS=ON \
+    -DOFFICEFISH_ENGINE_SOURCE=%{_officefish_engine_source}
 cmake --build build --parallel 2
 
 %install
 DESTDIR=%{buildroot} cmake --install build
 
 %check
+bash scripts/desktop-mime.sh --check
+cmake --build build --parallel 2 --target officefish-format-checks
+./build/officefish-format-checks "$PWD"
+"%{_officefish_node}" tests/check-page-anchor.cjs qml/DocumentCanvas.qml qml/harbour-officefish.qml
 bash tests/check-rpm-licences.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \
     "%{buildroot}%{_datadir}/licenses/%{name}"
 bash tests/smoke.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \

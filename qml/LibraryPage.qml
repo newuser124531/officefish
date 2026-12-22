@@ -5,18 +5,24 @@ import Sailfish.Pickers 1.0
 Page {
     id: home
     allowedOrientations: Orientation.All
-    signal documentChosen(string path)
+    signal documentChosen(string path, var options)
 
     Component {
         id: picker
         FilePickerPage {
-            title: "Open document"
+            property bool asText: false
+            title: asText ? "Choose text file" : "Open document"
             onSelectedContentPropertiesChanged: {
                 var path = selectedContentProperties ? selectedContentProperties.filePath : ""
                 if (path)
-                    home.documentChosen(path)
+                    home.documentChosen(path, asText ? {askText: true} : {})
             }
         }
+    }
+
+    Component {
+        id: newFile
+        NewFilePage { onCreated: home.documentChosen(path, options) }
     }
 
     Component {
@@ -81,6 +87,7 @@ Page {
                 visible: launcher.count > 0
                 onClicked: office.clearRecentFiles()
             }
+            MenuItem { text: "Open as text"; onClicked: pageStack.push(picker, {asText: true}) }
             MenuItem { text: "About"; onClicked: pageStack.push(aboutPage) }
         }
         header: Column {
@@ -92,6 +99,12 @@ Page {
                 enabled: !office.busy
                 onClicked: pageStack.push(picker)
             }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Create document"
+                enabled: !office.busy
+                onClicked: pageStack.push(newFile)
+            }
             SectionTitle { text: "Recent files"; visible: launcher.count > 0 }
         }
         delegate: BackgroundItem {
@@ -100,7 +113,7 @@ Page {
             enabled: !office.busy
             Accessible.name: modelData.name
             Accessible.role: Accessible.Button
-            onClicked: home.documentChosen(modelData.path)
+            onClicked: home.documentChosen(modelData.path, {})
 
             Column {
                 anchors.left: parent.left

@@ -1,0 +1,65 @@
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -2365,6 +2365,7 @@
+ 			result["Strikeout"] = !!textPr.Strikeout;
+ 			result["Caps"] = !!textPr.Caps;
+ 			result["SmallCaps"] = !!textPr.SmallCaps;
++			result["LetterSpacing"] = textPr.Spacing || 0;
+ 			result["VertAlign"] = textPr.VertAlign || 0;
+ 			var color = textPr.Color;
+ 			if (textPr.Unifill && textPr.Unifill.fill && textPr.Unifill.fill.color) {
+@@ -2399,6 +2400,8 @@
+ 				result["KeepNext"] = !!paraPr.KeepNext;
+ 				result["SuppressLineNumbers"] = !!paraPr.SuppressLineNumbers;
+ 				result["FirstLine"] = paraPr.Ind && paraPr.Ind.FirstLine ? paraPr.Ind.FirstLine : 0;
++				result["IndentLeft"] = paraPr.Ind && paraPr.Ind.Left ? paraPr.Ind.Left : 0;
++				result["IndentRight"] = paraPr.Ind && paraPr.Ind.Right ? paraPr.Ind.Right : 0;
+ 				// The background color, "" for none
+ 				var shd = paraPr.Shd;
+ 				var shdColor = shd && !shd.IsNil() ? shd.GetSimpleColor(logicDocument.GetTheme(), logicDocument.Get_ColorMap ? logicDocument.Get_ColorMap() : null) : null;
+@@ -2415,6 +2418,13 @@
+ 	engine["setFontName"] = function (name) { api.put_TextPrFontName(name); };
+ 	engine["setFontSize"] = function (size) { api.put_TextPrFontSize(size); };
+ 	engine["setStrikeout"] = function (value) { api.put_TextPrStrikeout(value); };
++	engine["setLetterSpacing"] = function (mm) { api.put_TextPrSpacing(mm); };
++	engine["changeLetterCase"] = function (name) {
++		var types = Asc.c_oAscChangeTextCaseType;
++		var modes = {upper: types.UpperCase, lower: types.LowerCase, sentence: types.SentenceCase,
++			title: types.CapitalizeWords, toggle: types.ToggleCase};
++		api.asc_ChangeTextCase(modes[name]);
++	};
+ 	// Text documents: all caps or small caps
+ 	// Presentations have them in the paragraph settings only, as web-apps' advanced settings set
+ 	// them (the paragraph's own settings left as they are); one turns the other off
+@@ -2580,6 +2590,8 @@
+ 		properties.get_Ind().put_FirstLine(mm);
+ 		api.paraApply(properties);
+ 	};
++	engine["setLeftIndent"] = function (mm) { api.put_PrIndent(mm); };
++	engine["setRightIndent"] = function (mm) { api.put_PrIndentRight(mm); };
+ 	// The paragraphs' direction: right to left (true) or left to right
+ 	engine["setRtl"] = function (rtl) { api.asc_setRtlTextDirection(rtl); };
+ 
+@@ -3431,6 +3443,9 @@
+ 		api.asc_changeComment(id, data);
+ 		allPagesChanged();
+ 	}
++	engine["editComment"] = function (id, text) {
++		changeComment(id, function (data) { data.asc_putText(text); });
++	};
+ 	engine["replyComment"] = function (id, text) {
+ 		changeComment(id, function (data) { data.asc_addReply(newCommentData(CommentData, commentUser, text)); });
+ 	};
+@@ -5023,6 +5038,12 @@
+ 	engine["setMerge"] = edit(function (value) {
+ 		api.asc_mergeCells(value ? Asc.c_oAscMergeOptions.Merge : Asc.c_oAscMergeOptions.None);
+ 	});
++	engine["mergeCheck"] = function () {
++		var selection = view().model.selectionRange;
++		var range = selection.getLast();
++		var valid = selection.ranges.length === 1 && (range.c1 !== range.c2 || range.r1 !== range.r2);
++		return JSON.stringify({valid: valid, losesData: valid && !!api.asc_mergeCellsDataLost(Asc.c_oAscMergeOptions.Merge)});
++	};
+ 	// Asc.c_oAscVAlign: 0 bottom, 1 center, 4 top
+ 	engine["setVerticalAlign"] = edit(function (value) { api.asc_setCellVertAlign(value); });
+ 

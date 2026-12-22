@@ -1,0 +1,235 @@
+#include "delimited.h"
+#include "formats.h"
+#include "sourcefile.h"
+#include "configsyntax.h"
+#include "workbookcheck.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QTemporaryDir>
+#include <cstdlib>
+
+namespace {
+void require(bool condition, const QString &message)
+{
+    if (!condition)
+        qFatal("%s", qPrintable(message));
+}
+
+void write(const QString &path, const QByteArray &bytes)
+{
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(), path);
+}
+
+QByteArray read(const QString &path)
+{
+    QFile file(path);
+    require(file.open(QIODevice::ReadOnly), path);
+    return file.readAll();
+}
+}
+
+QByteArray sampleText(const QString &id, const QString &suffix)
+{
+    if (id == "py") return "value = 1\n";
+    if (id == "js") return suffix == "jsx" ? "let value = <span />;\n" : "const value = 1;\n";
+    if (id == "ts") return suffix == "tsx" ? "let value = <span />;\n" : "let value: number = 1;\n";
+    if (id == "json") return suffix == "jsonc" ? "{ /* value */ \"a\": 1, }\n" : "{\"value\":1}\n";
+    if (id == "yaml") return "value:\n  number: 1\n";
+    if (id == "toml") return "[value]\nnumber = 1\n";
+    if (id == "xml") return "<value number=\"1\" />\n";
+    if (id == "html") return "<p>Example</p>\n";
+    if (id == "css") return ".sample { color: red; }\n";
+    if (id == "tex") return "\\section{Example}\n";
+    if (id == "md") return "# Example\n";
+    if (id == "ini") return "value=1\n";
+    if (id == "tsv") return "Label\tNumber\nExample\t1\n";
+    if (id == "psv") return "Label|Number\nExample|1\n";
+    if (id == "csv") return "Label,Number\nExample,1\n";
+    return "OfficeFish fixture\n";
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    if (argc == 4 && QString::fromLocal8Bit(argv[1]) == "--legacy-round-trip") {
+        require(equivalentLegacyWorkbooks(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3])),
+                "XLS reconversion did not preserve the checked workbook cells.");
+        return 0;
+    }
+    require(argc == 2, "Pass the checked source directory.");
+    const QDir root(QString::fromLocal8Bit(argv[1]));
+    QTemporaryDir directory;
+    require(directory.isValid(), "Could not create fixture directory.");
+    const QDir work(directory.path());
+    const QHash<QString, QString> binaryFixtures = {
+        {"docx", "packaging/templates/blank.docx"}, {"odt", "packaging/templates/blank.odt"},
+        {"xlsx", "packaging/templates/blank.xlsx"}, {"ods", "packaging/templates/blank.ods"},
+        {"doc", "tests/fixtures/legacy.doc"}, {"xls", "tests/fixtures/legacy.xls"},
+        {"pptx", "tests/fixtures/slide-deck.pptx"}, {"odp", "tests/fixtures/slide-deck.odp"},
+        {"ppt", "tests/fixtures/slide-deck.ppt"},
+        {"pdf", "tests/fixtures/protected.pdf"}
+    };
+    QSet<QString> suffixes;
+    int number = 0;
+    for (const auto &format : fileFormats()) {
+        for (const QString &suffix : format.extensions) {
+            require(!suffixes.contains(suffix), QStringLiteral("Duplicate suffix %1").arg(suffix));
+            suffixes.insert(suffix);
+            const QString path = work.filePath(QStringLiteral("%1.%2").arg(++number, 3, 10, QChar('0')).arg(suffix.toUpper()));
+            if (binaryFixtures.contains(format.id))
+                write(path, read(root.filePath(binaryFixtures.value(format.id))));
+            else if (format.id == "rtf")
+                write(path, "{\\rtf1\\ansi Fixture}");
+            else
+                write(path, sampleText(format.id, suffix));
+
+            require(formatForSuffix(suffix.toUpper()).id == format.id, path);
+            QString error;
+            require(detectFormat(path, &error).id == format.id, path + ": " + error);
+            if (format.source()) {
+                SourceFile source;
+                const QByteArray original = read(path);
+                QByteArray encoded;
+                require(source.load(original) && source.bytes(&encoded) && encoded == original, path);
+                source.analyse(format.id, path);
+                require(source.issues.isEmpty(), path + QStringLiteral(": fixture has unexpected syntax errors."));
+                source.text += '\n';
+                require(source.bytes(&encoded) && encoded == original + '\n', path);
+            } else if (format.delimited()) {
+                DelimitedFile dialect;
+                TableRows rows;
+                const QChar separator = format.id == "tsv" ? '\t' : format.id == "psv" ? '|' : ',';
+                QByteArray encoded;
+                require(dialect.load(read(path), {}, separator, '.', &rows, &error) && rows.size() == 2, path);
+                rows[1][1] = "2";
+                require(dialect.encode(rows, &encoded) && encoded.contains(QByteArray(1, char(separator.unicode())) + "2"), path);
+            }
+            require(format.exports.contains("pdf"), path + QStringLiteral(": missing PDF capability."));
+            if (format.create)
+                require(!format.save.isEmpty() && !format.label.isEmpty(), path);
+        }
+    }
+
+    const QString disguised = work.filePath("report.txt");
+    write(disguised, read(root.filePath(binaryFixtures.value("docx"))));
+    QString error;
+    require(detectFormat(disguised, &error).id == "docx", "OOXML accepted under a misleading suffix.");
+    write(disguised, QByteArrayLiteral("PK\x03\x04 broken"));
+    require(!detectFormat(disguised, &error).valid(), "Broken archive rejected.");
+    require(error.contains("damaged"), "A broken ZIP has a damage message.");
+    const QByteArray emptyZip = QByteArrayLiteral("PK\x05\x06") + QByteArray(18, '\0');
+    write(disguised, emptyZip);
+    require(!detectFormat(disguised, &error).valid() && error.contains("not a supported"),
+            "A valid ZIP without Office contents has an unsupported-format message.");
+    for (const QString &format : {QStringLiteral("doc"), QStringLiteral("xls"), QStringLiteral("ppt")}) {
+        const QString disguisedLegacy = work.filePath(format + ".xlsx");
+        write(disguisedLegacy, read(root.filePath(binaryFixtures.value(format))));
+        require(detectFormat(disguisedLegacy, &error).id == format, "A legacy Office class ID takes precedence over an XLSX suffix.");
+    }
+    write(disguised, QByteArray::fromHex("000001000002ff"));
+    SourceFile plain;
+    require(!plain.load(read(disguised)), "Binary text lookalike rejected.");
+    const QString makefile = work.filePath("Makefile");
+    write(makefile, "all:\n\t@true\n");
+    require(detectFormat(makefile, &error).id == "txt", "An extensionless Makefile opens as source.");
+
+    QHash<QString, QString> creationFamilies;
+    for (const auto &option : creationFormats()) {
+        const auto format = option.toMap();
+        creationFamilies.insert(format.value("id").toString(), format.value("family").toString());
+    }
+    for (const QString &format : {QStringLiteral("docx"), QStringLiteral("md"), QStringLiteral("py"), QStringLiteral("custom")})
+        require(creationFamilies.value(format) == "text", "Text formats appear under Text document.");
+    for (const QString &format : {QStringLiteral("xlsx"), QStringLiteral("ods"), QStringLiteral("tsv"), QStringLiteral("psv")})
+        require(creationFamilies.value(format) == "spreadsheet", "Grid formats appear under Spreadsheet.");
+
+    const QByteArray encodedText = QByteArray::fromHex("fffe41000d000a00e900");
+    QByteArray result;
+    require(plain.load(encodedText) && plain.text == QString::fromUtf8("A\né"), "UTF-16 input");
+    plain.text += "\nB";
+    require(plain.bytes(&result) && result == QByteArray::fromHex("fffe41000d000a00e9000d000a004200"), "UTF-16 round trip");
+
+    DelimitedFile dialect;
+    TableRows rows;
+    const QByteArray table = "Label|Number\r\n\"first|row\r\nwith \"\"quotes\"\"\"|1,25\r\n";
+    require(dialect.load(table, {}, '|', ',', &rows, &error), error);
+    require(rows.size() == 2 && rows.at(1).at(0) == "first|row\nwith \"quotes\"", "Multiline quoted table");
+    require(dialect.engineCsv(rows).endsWith(",1.25\n"), "Decimal import");
+    require(parseTable(QString::fromUtf8(dialect.engineCsv(rows)), ',', &rows, &error), error);
+    require(dialect.encode(rows, &result) && result == table, "Delimiter, encoding and decimal round trip");
+    require(!parseTable("\"missing", ',', &rows, &error), "Unterminated table quoted field");
+    require(!parseTable("\"ok\"invalid", ',', &rows, &error), "Invalid characters after a quote");
+    const QString tabular = work.filePath("table.psv");
+    write(tabular, table);
+    const auto preview = previewTable(tabular, QVariantMap{{"delimiter", QStringLiteral("|")}, {"decimal", QStringLiteral(",")}});
+    require(preview.value("rows").toInt() == 2 && preview.value("columns").toInt() == 2
+            && preview.value("delimiter").toString() == "|", "Correct preview for pipe-separated text");
+
+    require(preview.value("preview").toList().value(1).toStringList().value(1) == "1.25", "Decimal conversion is visible in preview");
+    const QByteArray longRecord = QByteArray("Label,Detail\r\nA,\"") + QByteArray(300000, 'x') + "\"\r\n";
+    write(tabular, longRecord);
+    const QVariantMap previewOptions{{"delimiter", QStringLiteral(",")}};
+    const auto longPreview = previewTable(tabular, previewOptions);
+    require(!longPreview.contains("error") && longPreview.value("rows").toInt() == 1
+            && longPreview.value("sampled").toBool(), "Long quoted field remains importable from a bounded preview");
+    require(dialect.load(longRecord, {}, ',', '.', &rows, &error) && rows.at(1).at(1).size() == 300000, "Full table is still validated");
+    QByteArray utf16;
+    TextEncoding bigEndian;
+    bigEndian.name = "UTF-16BE";
+    bigEndian.bom = QByteArray::fromHex("feff");
+    require(bigEndian.encode(QString::fromUtf8(longRecord), &utf16), "Write UTF-16BE regression fixture");
+    write(tabular, utf16);
+    require(!previewTable(tabular, previewOptions).contains("error"), "Truncated UTF-16BE preview");
+    write(tabular, "\"broken");
+    require(previewTable(tabular, previewOptions).contains("error"), "Real unclosed quotes still fail import");
+    const QString generic = work.filePath("data.unknown");
+    write(generic, "<?xml version=\"1.0\"?><value/>");
+    require(detectFormat(generic, &error).id == "xml", "XML source with an unknown suffix");
+    require(legacyWorkbookProblem(root.filePath("tests/fixtures/p0-legacy-basic.xlsx")).isEmpty(),
+            "Valid basic workbook passes the XLS compatibility check");
+    require(legacyWorkbookProblem(root.filePath("tests/fixtures/p0-workbook.xlsx")).contains("modern"),
+            "Charts must use a supported modern workbook format");
+    require(legacyWorkbookProblem(root.filePath("tests/fixtures/p0-legacy-overflow.xlsx")).contains("65,536"),
+            "XLS cell limit is checked before conversion");
+    require(equivalentLegacyWorkbooks(root.filePath("tests/fixtures/p0-legacy-basic.xlsx"),
+                                      root.filePath("tests/fixtures/p0-legacy-basic.xlsx")), "Workbook comparison");
+    require(!equivalentLegacyWorkbooks(root.filePath("tests/fixtures/p0-legacy-basic.xlsx"),
+                                       root.filePath("tests/fixtures/p0-workbook.xlsx")), "Different workbook comparison");
+    require(!equivalentLegacyWorkbooks(root.filePath("tests/fixtures/legacy-date-formatted.xlsx"),
+                                       root.filePath("tests/fixtures/legacy-date-as-number.xlsx")),
+            "Losing a date format fails XLS fidelity even when the numeric cell value is unchanged.");
+
+    SourceFile markdown;
+    markdown.text = "# Example\n<script>alert(1)</script>\n\n![outside](https://example.org/a.png)\n";
+    markdown.analyse("md", work.filePath("source.md"));
+    require(!markdown.preview.contains("<script") && !markdown.preview.contains("example.org"), "Safe Markdown preview");
+    SourceFile json;
+    json.text = "{\"items\":[{\"label\":\"sample\"}]}";
+    json.analyse("json");
+    require(json.issues.isEmpty() && json.structure.size() == 3, "JSON structure");
+    json.text = "null";
+    json.analyse("json");
+    require(json.issues.isEmpty(), "JSON scalar");
+    const QList<QPair<QString, QString>> invalid = {
+        {"js", "const value = ;"}, {"ts", "let value: = 3;"}, {"tsx", "const value = <div>{"},
+        {"py", "def (:"}, {"yaml", "map: [1, 2"}, {"toml", "value = ["},
+        {"jsonc", "{ /* unfinished"}, {"jsonc", "[,]"}, {"env", "MISSING_VALUE"}, {"ini", "[missing bracket"},
+        {"ini", "bare_setting"}, {"xml", "<item>"}, {"xml", "<!DOCTYPE item>\n<item>"}
+    };
+    for (const auto &fixture : invalid) {
+        SourceFile data;
+        data.text = fixture.second;
+        data.analyse("txt", "unknown.txt", fixture.first);
+        require(!data.issues.isEmpty(), fixture.first + QStringLiteral(" diagnostics with manual grammar selection"));
+    }
+    const QString compact = QStringLiteral("{\"a\":9007199254740993,\"a\":2,\"b\":\"x y\"}");
+    const QString formatted = indentJson(compact);
+    require(formatted.count("\"a\"") == 2 && formatted.contains("9007199254740993")
+            && formatted.contains("\"x y\"") && formatted.contains('\n'), "JSON indentation preserves literal values and repeated keys");
+    qInfo("Checked %d extension routes, table dialects, text encodings and safe previews.", number);
+}

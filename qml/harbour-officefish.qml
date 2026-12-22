@@ -12,8 +12,20 @@ ApplicationWindow {
     property Item editor
     property var externalFiles: []
 
-    function requestDocument(path) {
-        externalFiles.push(path)
+    function requestDocument(path, options, continuation) {
+        path = office.canonicalLocalPath(path)
+        if (!path)
+            return
+        var route = options || {}
+        if (externalFiles.some(function(request) {
+            return request.path === path && JSON.stringify(request.options) === JSON.stringify(route)
+        }))
+            return
+        var request = {path: path, options: route}
+        if (continuation)
+            externalFiles.unshift(request)
+        else
+            externalFiles.push(request)
         openRequest.restart()
     }
 
@@ -83,7 +95,7 @@ ApplicationWindow {
         LibraryPage {
             id: libraryView
             Component.onCompleted: window.library = libraryView
-            onDocumentChosen: window.requestDocument(path)
+            onDocumentChosen: window.requestDocument(path, options)
         }
     }
 
@@ -97,8 +109,10 @@ ApplicationWindow {
             readonly property bool opened: documentPath.length > 0
             readonly property bool sheet: doc.kind === "sheet"
             readonly property bool pdf: doc.kind === "pdf"
+            readonly property bool slide: doc.kind === "slide"
+            readonly property bool rememberPosition: opened && !sheet && !source
             readonly property bool source: doc.kind === "source"
-            readonly property bool markdown: source && (doc.format === "md" || doc.format === "markdown")
+            readonly property bool markdown: source && doc.formatId === "md"
             readonly property bool modified: !!doc.modified || (source && sourceEditor.pending)
             readonly property string noteDraft: composing && composer.item ? composer.item.draft.trim() : ""
             readonly property bool hasUnsavedChanges: modified || (cellEditing && formulaBar.value !== cellOriginal)
@@ -115,7 +129,10 @@ ApplicationWindow {
             readonly property real currentZoom: source ? sourceEditor.zoom : canvas.zoom
             backNavigation: !office.busy && !office.operationPending && !hasUnsavedChanges
                             && !cellEditing && !composing && !activePanel
-            Component.onDestruction: window.closeEditor(page)
+            Component.onDestruction: {
+                persistPosition()
+                window.closeEditor(page)
+            }
             readonly property real topInset: !isLandscape && Screen.hasCutouts ? Screen.topCutout.height : 0
             readonly property var cursorRect: canvas.caretRect(doc.cursor)
             property string lastCaret: ""
@@ -125,6 +142,7 @@ ApplicationWindow {
             property bool cellCommitPending: false
             property int cellColumn: -1
             property int cellRow: -1
+            property int cellSheet: -1
             property string cellOwner: ""
             property string cellOriginal: ""
             property var afterCellCommit: null
@@ -135,7 +153,7 @@ ApplicationWindow {
                                                ? "" : String(doc.cellText)
             readonly property bool composing: editCommand !== ""
             readonly property bool controlsEnabled: opened && !office.busy && !composing && !cellEditing
-            readonly property bool canFormat: !source && !pdf && doc.format !== "txt" && doc.format !== "csv"
+            readonly property bool canFormat: !source && !pdf && !doc.delimited && !doc.readOnly
             readonly property bool guardedBackSwipe: !backNavigation && !office.busy && !activePanel
                                                        && (hasUnsavedChanges || office.operationPending)
             property bool editing: false
@@ -161,7 +179,13 @@ ApplicationWindow {
             property bool shareWhenActive: false
             property string sharePath: ""
             property string printPath: ""
-            property string replacingWith: ""
+            property var replacingWith: null
+            property var pendingOptions: ({})
+            property var replacementAfterSave: null
+            property bool saveExternalWhenActive: false
+            property var storedPosition: null
+            property var pendingRestore: null
+            property bool restoreInProgress: false
 
             function stopComposing() {
                 if (composing)
@@ -172,6 +196,8 @@ ApplicationWindow {
             }
 
             function startEditing() {
+                if (doc.readOnly)
+                    return
                 if (!controlsEnabled)
                     return
                 editing = true
@@ -221,10 +247,14 @@ ApplicationWindow {
                     canvas.goToStart()
                     office.edit("sheet", [index])
                 }
-                if (cellEditing)
-                    commitCell(change)
-                else
+                if (cellEditing && formulaBar.formula) {
+                    Qt.inputMethod.commit()
                     change()
+                } else if (cellEditing) {
+                    commitCell(change)
+                } else {
+                    change()
+                }
             }
 
             function focusDocumentInput() {
@@ -309,7 +339,7 @@ ApplicationWindow {
                 if (destination === "library") {
                     pageStack.pop(window.library)
                 } else if (reopenPath) {
-                    replacingWith = reopenPath
+                    replacingWith = {path: reopenPath, options: pendingOptions}
                     office.close()
                     externalOpenTimer.restart()
                 }
@@ -324,7 +354,7 @@ ApplicationWindow {
                     applyNote(noteDraft, function() { page.saveBeforeExit(destination) })
                     return
                 }
-                if (doc.format === "doc") {
+                if (doc.copyRequired) {
                     pageStack.push(copyDialog, { exitTarget: destination })
                     return
                 }
@@ -359,7 +389,8 @@ ApplicationWindow {
                 if (!editing || !controlsEnabled)
                     return
                 stopDocumentInput()
-                editTitle = command === "noteSelection" ? "Note on selection" : "Note on page"
+                editTitle = command === "addComment" ? "Add comment"
+                    : command === "noteSelection" ? "Note on selection" : "Note on page"
                 selectionStep = 0
                 editCommand = command
             }
@@ -369,6 +400,7 @@ ApplicationWindow {
                     return
                 cellColumn = doc.column
                 cellRow = doc.row
+                cellSheet = doc.activeSheet
                 cellOwner = doc.cellAddress
                 cellOriginal = cellText
                 cellEditing = true
@@ -397,15 +429,26 @@ ApplicationWindow {
                 }
                 afterCellCommit = next || null
                 cellCommitPending = true
-                office.edit("cell", [formulaBar.value, cellColumn, cellRow])
+                office.edit("cell", [formulaBar.value, cellColumn, cellRow, cellSheet])
             }
 
             function setContinuous(value) {
                 if (continuous === value)
                     return
-                var index = pageIndex
+                var anchor = rememberPosition ? canvas.readingPosition() : null
+                if (anchor)
+                    pagedIndex = anchor.page
                 continuous = value
-                movePage(index)
+                if (anchor) {
+                    canvas.restoreReadingPosition(anchor)
+                    snapshotPosition()
+                }
+            }
+
+            function chooseReadingMode(value) {
+                setContinuous(value)
+                if (activePanel === readingModePanel)
+                    hidePanel()
             }
 
             function movePage(index) {
@@ -480,8 +523,39 @@ ApplicationWindow {
                 return letters + (row + 1)
             }
 
+            function referenceFor(startColumn, startRow, endColumn, endRow) {
+                var minColumn = Math.min(startColumn, endColumn)
+                var minRow = Math.min(startRow, endRow)
+                var maxColumn = Math.max(startColumn, endColumn)
+                var maxRow = Math.max(startRow, endRow)
+                if (Math.min(minColumn, minRow) < 0)
+                    return ""
+                var first = cellReference(minColumn, minRow)
+                var last = cellReference(maxColumn, maxRow)
+                var qualifier = doc.activeSheet === cellSheet ? "" : "'" + doc.sheetName.replace(/'/g, "''") + "'!"
+                return qualifier + first + (first === last ? "" : ":" + last)
+            }
+
+            function formulaRange(start, end) {
+                if (!start || !end || !formulaBar.formula)
+                    return
+                var address = referenceFor(cellIndex(doc.columnEdges, start.x), cellIndex(doc.rowEdges, start.y),
+                                           cellIndex(doc.columnEdges, end.x), cellIndex(doc.rowEdges, end.y))
+                if (address)
+                    formulaBar.insertReference(address)
+            }
+
             function openNote(id) {
                 pageStack.push(notePage, {noteId: id, editingDocument: editing})
+            }
+
+            function openComment(id) {
+                pageStack.push(notePage, {noteId: id, editingDocument: editing, comment: true,
+                    goToComment: function(item) {
+                        pageStack.pop(page)
+                        if (item.page >= 0) page.movePage(item.page)
+                        office.edit("gotoComment", [item.id])
+                    }})
             }
 
             function selectCell(column, row, enter) {
@@ -508,7 +582,7 @@ ApplicationWindow {
                 var row = sheet ? cellIndex(doc.rowEdges, y) : -1
                 if (cellEditing && column >= 0 && row >= 0) {
                     if (formulaBar.formula)
-                        formulaBar.insertReference(cellReference(column, row))
+                        formulaBar.insertReference(referenceFor(column, row, column, row))
                     else if (column !== cellColumn || row !== cellRow)
                         commitCell(function() { page.selectCell(column, row, false) })
                     return
@@ -581,7 +655,7 @@ ApplicationWindow {
                 Qt.inputMethod.commit()
                 if (!controlsEnabled)
                     return
-                if (doc.format === "doc")
+                if (doc.copyRequired)
                     pageStack.push(copyDialog)
                 else
                     saveCurrent()
@@ -594,12 +668,13 @@ ApplicationWindow {
                     office.save()
             }
 
-            function openExternalFile(path) {
+            function openExternalFile(request) {
                 if (opened) {
-                    replacingWith = path
+                    replacingWith = request
                     office.close()
                 } else {
-                    office.open(path)
+                    pendingOptions = request.options
+                    office.open(request.path, request.options, "")
                 }
             }
 
@@ -610,28 +685,66 @@ ApplicationWindow {
             function processExternalFiles() {
                 if (office.busy || status !== PageStatus.Active)
                     return
-                if (replacingWith) {
-                    var replacement = replacingWith
-                    replacingWith = ""
+                var request = replacingWith
+                if (request) {
+                    replacingWith = null
                     if (!opened)
-                        office.open(replacement)
+                        openExternalFile(request)
                     return
                 }
-                if (activePanel || checkingExit || queuedExit || exitAfterSave)
+                if (activePanel || checkingExit || queuedExit || exitAfterSave || !window.externalFiles.length)
                     return
-                if (!window.externalFiles.length)
-                    return
-                Qt.inputMethod.commit()
-                var path = window.externalFiles.shift()
-                if (path === documentPath) {
+                request = window.externalFiles.shift()
+                if (request.path === documentPath && !request.options.asText && !request.options.askText && !request.options.imported) {
                     externalOpenTimer.restart()
                     return
                 }
-                if (modified || cellEditing || composing) {
-                    pageStack.push(externalOpenDialog, { path: path })
-                } else {
-                    openExternalFile(path)
+                if (request.options.askText) {
+                    pageStack.push(openText, {path: request.path})
+                    return
                 }
+                var previous = office.preferredOpenOptions(request.path)
+                if (!request.options.asText && !request.options.imported && previous.asText)
+                    request.options = previous
+                var detected = request.options.asText ? {} : office.describeFile(request.path)
+                if (detected.table && !request.options.imported) {
+                    pageStack.push(tableImport, {path: request.path, defaultDelimiter: detected.delimiter, preferred: previous})
+                    return
+                }
+                Qt.inputMethod.commit()
+                if (hasUnsavedChanges || office.operationPending) {
+                    pageStack.push(externalOpenDialog, {request: request})
+                } else {
+                    openExternalFile(request)
+                }
+            }
+
+            function snapshotPosition() {
+                if (!rememberPosition || !opened || restoreInProgress || !canvas.sizes.length)
+                    return
+                storedPosition = canvas.readingPosition()
+                positionTimer.restart()
+            }
+
+            function persistPosition() {
+                if (storedPosition)
+                    office.saveReadingPosition(storedPosition.path, storedPosition)
+                storedPosition = null
+            }
+
+            function showExport() {
+                hidePanel()
+                Qt.inputMethod.commit()
+                var name = doc.name || "Document"
+                var dot = name.lastIndexOf(".")
+                pageStack.push(exportPage, {
+                    folder: office.containingFolder(documentPath),
+                    basename: (dot > 0 ? name.slice(0, dot) : name) + "-export",
+                    paginated: !source && !sheet,
+                    currentPage: sheet ? 0 : pageIndex,
+                    pageCount: sheet ? 1 : pageCount,
+                    draft: source ? sourceEditor.draft : undefined
+                })
             }
 
             function shareFile(path) {
@@ -646,7 +759,7 @@ ApplicationWindow {
                     return
                 if (!modified) {
                     shareFile(documentPath)
-                } else if (doc.format === "doc") {
+                } else if (doc.copyRequired) {
                     pageStack.push(copyDialog, { forSharing: true })
                 } else {
                     pageStack.push(shareDialog)
@@ -667,13 +780,18 @@ ApplicationWindow {
             }
 
             onSessionIdChanged: {
+                persistPosition()
+                pendingRestore = null
+                restoreInProgress = !!doc.path && doc.kind !== "sheet" && doc.kind !== "source"
                 hidePanel()
                 codeMode = false
+                if (sourceEditor)
+                    sourceEditor.wrapLines = true
                 stopComposing()
                 stopDocumentInput()
                 endCell()
                 pagedIndex = 0
-                continuous = true
+                continuous = doc.kind !== "slide"
                 editing = false
                 selectionStep = 0
                 openEditorAfterPoint = false
@@ -687,6 +805,28 @@ ApplicationWindow {
                 }
                 if (sourceEditor)
                     sourceEditor.adjustZoom(1)
+                if (restoreInProgress) {
+                    pendingRestore = office.readingPosition(documentPath)
+                    restorePosition.restart()
+                }
+            }
+
+            Timer { id: positionTimer; interval: 180; onTriggered: page.persistPosition() }
+            Timer {
+                id: restorePosition
+                interval: 0
+                onTriggered: {
+                    var position = page.pendingRestore
+                    if (canvas.sizes.length && position && position.page !== undefined) {
+                        page.continuous = !!position.continuous
+                        page.movePage(Math.max(0, Math.min(page.pageCount - 1, position.page)))
+                        canvas.restoreReadingPosition(position)
+                    } else if (page.slide) {
+                        canvas.fitPage()
+                    }
+                    page.pendingRestore = null
+                    page.restoreInProgress = false
+                }
             }
 
             onCellTextChanged: if (!cellEditing) formulaBar.replaceValue(cellText)
@@ -712,6 +852,10 @@ ApplicationWindow {
                     return
                 exitTimer.restart()
                 externalOpenTimer.restart()
+                if (saveExternalWhenActive) {
+                    saveExternalWhenActive = false
+                    saveBeforeExit("external")
+                }
                 if (shareWhenActive && sharePath) {
                     shareWhenActive = false
                     shareAction.trigger()
@@ -789,16 +933,24 @@ ApplicationWindow {
                         }
                     }
                     if (error) {
+                        page.replacementAfterSave = null
                         page.shareAfterSave = false
                         page.exitAfterSave = ""
                     }
                 }
 
+                onPasswordNeeded: pageStack.push(passwordDialog, {path: path, retry: retry})
+
                 onFileSaved: {
-                    if (page.exitAfterSave) {
+                    if (page.exitAfterSave === "external" && page.replacementAfterSave) {
+                        var request = page.replacementAfterSave
+                        page.replacementAfterSave = null
+                        page.exitAfterSave = ""
+                        page.openExternalFile(request)
+                    } else if (page.exitAfterSave) {
                         var destination = page.exitAfterSave
                         page.exitAfterSave = ""
-                        page.queueExit(destination, page.doc.format === "doc" && destination === "view" ? path : "")
+                        page.queueExit(destination, page.doc.copyRequired && destination === "view" ? path : "")
                     }
                     if (page.shareAfterSave) {
                         page.shareAfterSave = false
@@ -854,7 +1006,9 @@ ApplicationWindow {
                 }
             }
             Component { id: notesPage; PdfNotesPage { openNote: page.openNote } }
+            Component { id: commentsPage; PdfNotesPage { comments: true; openNote: page.openComment } }
             Component { id: notePage; PdfNotePage {} }
+            Component { id: documentSearch; SearchPage { showMatch: page.movePage } }
             Component {
                 id: functionsPanel
                 Item {
@@ -933,8 +1087,8 @@ ApplicationWindow {
                     allowedOrientations: Orientation.All
                     canAccept: filename.length > 0 && filename.indexOf("/") === -1
                                && filename.indexOf("\n") === -1 && filename.indexOf("\r") === -1
-                               && filename.toLowerCase().slice(-page.doc.saveFormat.length - 1)
-                                  === "." + page.doc.saveFormat
+                               && (!page.doc.saveFormat || filename.toLowerCase().slice(-page.doc.saveFormat.length - 1)
+                                  === "." + page.doc.saveFormat)
 
                     onAccepted: {
                         page.shareAfterSave = forSharing
@@ -1010,7 +1164,7 @@ ApplicationWindow {
                 Column {
                     ToolRow {
                         objectName: "saveAndLeave"
-                        title: page.doc.format === "doc" ? "Save a copy" : "Save"
+                        title: page.doc.copyRequired ? "Save a copy" : "Save"
                         onClicked: page.resolveExit("save")
                     }
                     ToolRow { objectName: "discardAndLeave"; title: "Discard"; onClicked: page.resolveExit("discard") }
@@ -1019,29 +1173,82 @@ ApplicationWindow {
             }
 
             Component {
-                id: externalOpenDialog
+                id: openText
+                OpenTextDialog { onChosen: window.requestDocument(path, options, true) }
+            }
+            Component {
+                id: tableImport
+                ImportTableDialog { onChosen: window.requestDocument(path, options, true) }
+            }
+            Component {
+                id: exportPage
+                ExportPage { onExported: if (share) page.shareFile(path) }
+            }
+            Component {
+                id: passwordDialog
                 Dialog {
-                    id: incoming
-                    allowedOrientations: Orientation.All
+                    id: passwordPrompt
                     property string path
-                    onAccepted: page.openExternalFile(path)
+                    property bool retry
+                    allowedOrientations: Orientation.All
+                    canAccept: secret.text.length > 0
+                    onAccepted: {
+                        office.open(path, page.pendingOptions, secret.text)
+                        secret.text = ""
+                    }
                     Column {
                         width: parent.width
-                        DialogHeader { title: "Open document?"; acceptText: "Open" }
+                        DialogHeader { title: "Document password"; acceptText: "Open" }
                         Label {
                             x: Theme.horizontalPageMargin
                             width: parent.width - 2 * x
-                            text: incoming.path.slice(incoming.path.lastIndexOf("/") + 1)
+                            wrapMode: Text.Wrap
+                            text: passwordPrompt.retry ? "That password did not unlock the file." : "This document is protected."
+                        }
+                        TextField {
+                            id: secret
+                            width: parent.width
+                            label: "Password"
+                            echoMode: TextInput.Password
+                            inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                        }
+                    }
+                }
+            }
+            Component {
+                id: externalOpenDialog
+                Page {
+                    id: incoming
+                    allowedOrientations: Orientation.All
+                    property var request
+                    Column {
+                        width: parent.width
+                        PageHeader { title: "Open another file?" }
+                        Label {
+                            x: Theme.horizontalPageMargin
+                            width: parent.width - 2 * x
+                            text: incoming.request.path.slice(incoming.request.path.lastIndexOf("/") + 1)
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                         }
-                        Label {
-                            x: Theme.horizontalPageMargin
-                            width: parent.width - 2 * x
-                            text: "Opening this file will discard your unsaved edits."
-                            color: Theme.secondaryColor
-                            wrapMode: Text.WordWrap
+                        ToolRow {
+                            title: page.doc.copyRequired ? "Save a copy and open" : "Save changes and open"
+                            visible: page.hasUnsavedChanges
+                            onClicked: {
+                                page.replacementAfterSave = incoming.request
+                                page.saveExternalWhenActive = true
+                                pageStack.pop()
+                            }
                         }
+                        ToolRow {
+                            title: "Open and discard changes"
+                            onClicked: {
+                                var next = incoming.request
+                                pageStack.pop()
+                                page.openExternalFile(next)
+                            }
+                        }
+                        ToolRow { title: "Cancel"; onClicked: pageStack.pop() }
                     }
                 }
             }
@@ -1263,7 +1470,7 @@ ApplicationWindow {
                         page.stopDocumentInput()
                         pageStack.push(pageJump)
                     }
-                    onChangeMode: page.setContinuous(continuous)
+                    onChooseMode: page.withCommittedCell(function() { page.openPanel("Reading mode", readingModePanel) })
                     onZoomAction: page.adjustZoom(action)
                 }
 
@@ -1314,6 +1521,38 @@ ApplicationWindow {
             }
 
             Component {
+                id: readingModes
+                Column {
+                    ToolRow {
+                        objectName: "continuousReadingMode"
+                        title: "Continuous scrolling"
+                        selected: page.continuous
+                        Accessible.checkable: true
+                        detail: selected ? "Current" : ""
+                        onClicked: page.chooseReadingMode(true)
+                    }
+                    ToolRow {
+                        objectName: "pagedReadingMode"
+                        title: "Page by page"
+                        selected: !page.continuous
+                        Accessible.checkable: true
+                        detail: selected ? "Current" : ""
+                        onClicked: page.chooseReadingMode(false)
+                    }
+                }
+            }
+
+            Component {
+                id: readingModePanel
+                SilicaFlickable {
+                    implicitHeight: choices.implicitHeight
+                    clip: true
+                    contentHeight: choices.height
+                    Loader { id: choices; width: parent.width; sourceComponent: readingModes }
+                }
+            }
+
+            Component {
                 id: documentOptions
                 Item {
                     implicitHeight: options.height + Theme.paddingMedium
@@ -1328,9 +1567,12 @@ ApplicationWindow {
                         Column {
                             id: options
                             width: parent.width
+                            SectionTitle { text: "Reading mode" }
+                            Loader { width: parent.width; sourceComponent: readingModes }
                             SectionTitle { text: "File" }
                             ToolRow {
                                 title: "Save a copy"
+                                visible: !page.doc.readOnly
                                 onClicked: pageStack.push(copyDialog)
                             }
                             ToolRow {
@@ -1338,15 +1580,19 @@ ApplicationWindow {
                                 onClicked: invoke(page.requestShare)
                             }
                             ToolRow {
+                                title: "Export"
+                                onClicked: invoke(page.showExport)
+                            }
+                            ToolRow {
+                                title: "Open as text"
+                                visible: page.doc.delimited
+                                onClicked: invoke(function() { pageStack.push(openText, {path: page.documentPath}) })
+                            }
+                            ToolRow {
                                 title: "Print"
                                 onClicked: invoke(page.requestPrint)
                             }
                             SectionTitle { text: "View" }
-                            ToolRow {
-                                title: "Scroll / Page"
-                                detail: page.continuous ? "Scroll" : "Page by page"
-                                onClicked: invoke(function() { navigationBar.showModeMenu() })
-                            }
                             ToolRow {
                                 title: "Go to page"
                                 enabled: page.pageCount > 0
@@ -1357,27 +1603,99 @@ ApplicationWindow {
                             ToolRow { title: "Reset zoom"; onClicked: invoke(function() { page.adjustZoom("reset") }) }
                             ToolRow { title: "Fit to width"; onClicked: invoke(function() { page.adjustZoom("width") }) }
                             ToolRow {
+                                title: page.editing ? "Find and replace" : "Find text"
+                                visible: page.doc.kind === "word"
+                                onClicked: invoke(function() {
+                                    pageStack.push(documentSearch, {replaceAllowed: page.editing})
+                                })
+                            }
+                            ToolRow {
+                                title: page.editing ? "Find and replace" : "Find text"
+                                visible: page.source
+                                onClicked: invoke(function() {
+                                    page.setFormatted(false)
+                                    page.openPanel(page.editing ? "Find and replace" : "Find text", sourceFind)
+                                })
+                            }
+                            ToolRow {
+                                title: "Wrap lines"
+                                detail: sourceEditor.wrapLines ? "On" : "Off"
+                                visible: page.source
+                                onClicked: sourceEditor.wrapLines = !sourceEditor.wrapLines
+                            }
+                            ToolRow {
+                                title: "Text encoding"
+                                detail: page.doc.encoding || ""
+                                visible: page.source
+                                onClicked: invoke(function() { pageStack.push(openText, {path: page.documentPath}) })
+                            }
+                            ToolRow {
+                                title: "Open as table"
+                                visible: page.source && office.describeFile(page.documentPath).table === true
+                                onClicked: invoke(function() {
+                                    var format = office.describeFile(page.documentPath)
+                                    pageStack.push(tableImport, {path: page.documentPath, defaultDelimiter: format.delimiter})
+                                })
+                            }
+                            ToolRow {
+                                title: "Source syntax"
+                                detail: (office.grammars().filter(function(choice) {
+                                    return choice.value === (page.doc.sourceGrammarOverride || "")
+                                })[0] || {}).label || ""
+                                visible: page.source
+                                onClicked: invoke(function() {
+                                    pageStack.push(sourceSyntax, {choices: office.grammars(),
+                                        currentValue: page.doc.sourceGrammarOverride || ""})
+                                })
+                            }
+                            ToolRow {
+                                title: "Indent JSON"
+                                visible: page.source && page.editing && page.doc.sourceGrammar === "json"
+                                onClicked: invoke(sourceEditor.formatJson)
+                            }
+                            ToolRow {
                                 title: "Diagnostics"
                                 visible: page.source
                                 onClicked: page.openPanel("Diagnostics", diagnosticsPanel)
+                            }
+                            ToolRow {
+                                title: "Source outline"
+                                visible: page.source && (page.doc.sourceStructure || []).length > 0
+                                onClicked: pageStack.push(sourceOutline)
                             }
                             SectionTitle { text: "Editing"; visible: page.editing }
                             ToolRow {
                                 title: "Undo"
                                 visible: page.editing
-                                enabled: !!page.doc.canUndo
-                                onClicked: invoke(function() { office.edit("undo", []) })
+                                enabled: page.source ? sourceEditor.canUndo : !!page.doc.canUndo
+                                onClicked: invoke(function() {
+                                    if (page.source) sourceEditor.undoText()
+                                    else office.edit("undo", [])
+                                })
                             }
                             ToolRow {
                                 title: "Redo"
                                 visible: page.editing
-                                enabled: !!page.doc.canRedo
-                                onClicked: invoke(function() { office.edit("redo", []) })
+                                enabled: page.source ? sourceEditor.canRedo : !!page.doc.canRedo
+                                onClicked: invoke(function() {
+                                    if (page.source) sourceEditor.redoText()
+                                    else office.edit("redo", [])
+                                })
                             }
                             ToolRow {
                                 title: "PDF notes"
                                 visible: page.pdf
                                 onClicked: pageStack.push(notesPage)
+                            }
+                            ToolRow {
+                                title: "Comments"
+                                visible: !!page.doc.wordComments
+                                onClicked: invoke(function() { pageStack.push(commentsPage) })
+                            }
+                            ToolRow {
+                                title: "Add comment"
+                                visible: page.editing && !!page.doc.wordComments
+                                onClicked: invoke(function() { page.startComposer("addComment") })
                             }
                             ToolRow {
                                 title: "Select PDF text"
@@ -1416,17 +1734,22 @@ ApplicationWindow {
                 current: visible && page.status === PageStatus.Active
                 document: page.doc
                 sheet: page.sheet
+                slide: page.slide
+                formulaSelecting: formulaBar.formula
                 editing: page.editing
                 continuous: page.continuous
                 pagedIndex: page.pagedIndex
                 canPoint: page.editing && !office.busy && !page.composing
                 canSelect: page.opened && !office.busy && !page.composing && !page.cellEditing
-                           && !page.placingNote && (!page.sheet || page.editing)
+                           && !page.placingNote && !page.slide && (!page.sheet || page.editing)
                 allowBackSwipe: page.guardedBackSwipe
                 onTapped: page.tapDocument(pageNumber, xMm, yMm, 1)
                 onDoubleTapped: if (!page.cellEditing) page.tapDocument(pageNumber, xMm, yMm, 2)
                 onHeld: page.selectWordAt(pageNumber, xMm, yMm)
                 onRangeSelected: page.selectDocumentRange(start, end)
+                onFormulaReference: page.formulaRange(start, end)
+                onReadingChanged: page.snapshotPosition()
+                onSlideSwipe: if (page.slide) page.movePage(page.pageIndex + direction)
                 onBackRequested: page.back()
                 onHeightChanged: if (editorInput.activeFocus) caretTimer.restart()
             }
@@ -1492,7 +1815,7 @@ ApplicationWindow {
                 Item {
                     width: parent.width
                     height: visible ? Theme.itemSizeExtraSmall : 0
-                    visible: page.opened && page.sheet && !page.composing
+                    visible: page.opened && page.sheet && !page.doc.delimited && !page.composing
 
                     SilicaListView {
                         id: sheetTabs
@@ -1527,10 +1850,26 @@ ApplicationWindow {
                     }
                 }
 
+                Row {
+                    width: parent.width
+                    visible: page.slide
+                    CompactButton {
+                        width: parent.width / 2
+                        text: "Slides"
+                        onClicked: pageStack.push(slidesPage, {currentSlide: page.pageIndex})
+                    }
+                    CompactButton {
+                        width: parent.width / 2
+                        text: "Speaker notes"
+                        enabled: !!((page.doc.slides || [])[page.pageIndex] || {}).notes
+                        onClicked: page.openPanel("Speaker notes", speakerNotes)
+                    }
+                }
+
                 Item {
                     id: lowerActions
                     width: parent.width
-                    height: page.opened && !page.composing ? actionBar.implicitHeight : 0
+                    height: actionBar.visible ? actionBar.implicitHeight : 0
                 }
             }
 
@@ -1538,16 +1877,16 @@ ApplicationWindow {
                 id: actionBar
                 parent: lowerActions
                 width: parent.width
-                visible: page.opened && !page.composing
+                visible: page.opened && !page.composing && !page.doc.readOnly
                 editing: page.editing
-                ready: page.opened && !office.busy && !page.composing
+                ready: page.opened && !office.busy && !page.composing && !page.doc.readOnly
                 canSave: page.opened && !office.busy
                 source: page.source
                 pdf: page.pdf
                 formatting: page.canFormat
                 placingNote: page.placingNote
                 selectionNote: !!page.doc.pdfTextSelected
-                saveText: page.doc.format === "doc" ? "Save copy" : "Save"
+                saveText: page.doc.copyRequired ? "Save copy" : "Save"
                 format: page.doc.formatting || ({})
                 canUndo: !!page.doc.canUndo
                 canRedo: !!page.doc.canRedo
@@ -1579,6 +1918,150 @@ ApplicationWindow {
                 onRedo: {
                     Qt.inputMethod.commit()
                     page.withCommittedCell(function() { office.edit("redo", []) })
+                }
+            }
+
+            Component {
+                id: sourceFind
+                SilicaFlickable {
+                    id: search
+                    implicitHeight: searchFields.height + Theme.paddingMedium
+                    contentHeight: implicitHeight
+                    clip: true
+                    property bool matchCase: false
+                    property bool whole: false
+                    property int pendingCount: 0
+                    property string feedback: ""
+                    readonly property bool ready: query.text.length > 0 && !office.busy
+
+                    function resetPreview() {
+                        pendingCount = 0
+                        feedback = ""
+                    }
+
+                    function find(forward) {
+                        Qt.inputMethod.hide()
+                        resetPreview()
+                        if (!sourceEditor.findText(query.text, forward, matchCase, whole))
+                            feedback = "No matching text"
+                    }
+
+                    function replace(all) {
+                        Qt.inputMethod.hide()
+                        if (all && !pendingCount) {
+                            pendingCount = sourceEditor.countMatches(query.text, matchCase, whole)
+                            feedback = pendingCount ? "Replace %1 matches?".arg(pendingCount) : "No matching text"
+                            return
+                        }
+                        var count = sourceEditor.replaceText(query.text, replacement.text, all, matchCase, whole)
+                        pendingCount = 0
+                        feedback = count ? "%1 replaced".arg(count) : "Select a matching result first"
+                    }
+                    Column {
+                        id: searchFields
+                        width: parent.width
+                        TextField {
+                            id: query
+                            width: parent.width
+                            label: "Find"
+                            placeholderText: label
+                            onTextChanged: search.resetPreview()
+                            EnterKey.enabled: search.ready
+                            EnterKey.onClicked: search.find(true)
+                            inputMethodHints: Qt.ImhNoAutoUppercase
+                        }
+                        TextField {
+                            id: replacement
+                            width: parent.width
+                            visible: page.editing
+                            label: "Replace with"
+                            placeholderText: label
+                            onTextChanged: search.resetPreview()
+                            inputMethodHints: Qt.ImhNoAutoUppercase
+                        }
+                        ToolRow {
+                            title: "Match case"
+                            selected: search.matchCase
+                            detail: selected ? "On" : "Off"
+                            onClicked: { search.matchCase = !selected; search.resetPreview() }
+                        }
+                        ToolRow {
+                            title: "Whole words"
+                            selected: search.whole
+                            detail: selected ? "On" : "Off"
+                            onClicked: { search.whole = !selected; search.resetPreview() }
+                        }
+                        ToolRow { title: "Find next"; enabled: search.ready; onClicked: search.find(true) }
+                        ToolRow { title: "Find previous"; enabled: search.ready; onClicked: search.find(false) }
+                        ToolRow {
+                            title: "Replace selected match"
+                            visible: page.editing
+                            enabled: search.ready
+                            onClicked: search.replace(false)
+                        }
+                        ToolRow {
+                            title: search.pendingCount ? "Confirm replace all" : "Replace all"
+                            visible: page.editing
+                            enabled: search.ready
+                            onClicked: search.replace(true)
+                        }
+                        Label {
+                            x: Theme.horizontalPageMargin
+                            width: parent.width - 2 * x
+                            visible: search.feedback.length > 0
+                            text: search.feedback
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    VerticalScrollDecorator {}
+                }
+            }
+
+            Component {
+                id: sourceSyntax
+                ChoicePage {
+                    title: "Source syntax"
+                    choose: function(value) {
+                        sourceEditor.flush()
+                        office.edit("sourceGrammar", [value])
+                    }
+                }
+            }
+
+            Component {
+                id: sourceOutline
+                Page {
+                    allowedOrientations: Orientation.All
+                    SilicaListView {
+                        anchors.fill: parent
+                        model: page.doc.sourceStructure || []
+                        header: PageHeader { title: "Source outline" }
+                        delegate: ToolRow {
+                            title: Array(modelData.depth + 1).join("    ") + modelData.label
+                            detail: modelData.line > 0 ? String(modelData.line) : ""
+                            onClicked: if (modelData.line > 0) {
+                                pageStack.pop()
+                                sourceEditor.goToLine(modelData.line)
+                            }
+                        }
+                        VerticalScrollDecorator {}
+                    }
+                }
+            }
+
+            Component {
+                id: slidesPage
+                SlideListPage { onSelected: page.movePage(slideIndex) }
+            }
+            Component {
+                id: speakerNotes
+                Label {
+                    width: parent.width
+                    leftPadding: Theme.horizontalPageMargin
+                    rightPadding: Theme.horizontalPageMargin
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: ((page.doc.slides || [])[page.pageIndex] || {}).notes || ""
                 }
             }
 

@@ -1,0 +1,28 @@
+id	kind	create	write	label	extensions	mime	exports
+docx	word	1	docx	Word document	docx	application/vnd.openxmlformats-officedocument.wordprocessingml.document	pdf,png,docx,odt
+odt	word	1	odt	OpenDocument text	odt	application/vnd.oasis.opendocument.text	pdf,png,docx,odt
+rtf	word	1	rtf	Rich text	rtf	application/rtf;text/rtf	pdf,png,docx,odt
+doc	word	0	docx	Legacy Word document	doc	application/msword	pdf,png,docx,odt
+xlsx	sheet	1	xlsx	Excel workbook	xlsx	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	pdf,png,xlsx,ods,csv,tsv
+ods	sheet	1	ods	OpenDocument spreadsheet	ods	application/vnd.oasis.opendocument.spreadsheet	pdf,png,xlsx,ods,csv,tsv
+xls	sheet	0	xls	Legacy Excel workbook	xls	application/vnd.ms-excel	pdf,png,xlsx,ods,csv,tsv
+csv	table	1	csv	Comma-separated values	csv	text/csv;text/x-csv	pdf,png,xlsx,ods,csv,tsv
+tsv	table	1	tsv	Tab-separated values	tsv,tab	text/tab-separated-values	pdf,png,xlsx,ods,csv,tsv
+psv	table	1	psv	Pipe-separated values	psv	text/x-psv	pdf,png,xlsx,ods,csv,tsv
+pdf	pdf	0	pdf	PDF	pdf	application/pdf	pdf,png
+pptx	slide	0		PowerPoint presentation	pptx	application/vnd.openxmlformats-officedocument.presentationml.presentation	pdf,png
+odp	slide	0		OpenDocument presentation	odp	application/vnd.oasis.opendocument.presentation	pdf,png
+ppt	slide	0		Legacy PowerPoint presentation	ppt,pps	application/vnd.ms-powerpoint	pdf,png
+txt	source	1	txt	Plain text	txt,text,log,sh,bash,zsh,fish,ps1,sql,r,lua,rb,php,pl,awk,c,h,cc,cpp,cxx,hpp,cs,java,kt,kts,swift,go,rs,dart,diff,patch,qml,svelte,vue,rd,rst,adoc,asc,org	text/plain;text/x-log	pdf,txt
+md	source	1	md	Markdown	md,markdown,mdown,mkd,rmd	text/markdown;text/x-markdown	pdf,txt,html
+html	source	1	html	HTML	html,htm	text/html;application/xhtml+xml	pdf,txt
+css	source	1	css	Stylesheets	css,scss,sass,less	text/css;text/x-scss;text/x-sass	pdf,txt
+js	source	1	js	JavaScript	js,mjs,cjs,jsx	text/javascript;application/javascript;application/x-javascript;text/jsx	pdf,txt
+ts	source	1	ts	TypeScript	ts,tsx	text/typescript;application/typescript;text/tsx	pdf,txt
+py	source	1	py	Python	py,pyw	text/x-python	pdf,txt
+tex	source	1	tex	TeX and BibTeX	tex,bib,sty,cls	text/x-tex;application/x-tex;text/x-bibtex	pdf,txt
+json	source	1	json	JSON	json,jsonc,ipynb	application/json;text/json	pdf,txt
+yaml	source	1	yaml	YAML	yaml,yml	application/yaml;application/x-yaml;text/yaml;text/x-yaml	pdf,txt
+toml	source	1	toml	TOML	toml	application/toml;text/x-toml	pdf,txt
+xml	source	1	xml	XML and stylesheets	xml,xsd,xsl,xslt	application/xml;text/xml;application/xslt+xml	pdf,txt
+ini	source	1	ini	Configuration	ini,conf,cfg,env,properties	application/x-ini;text/x-ini;text/x-java-properties	pdf,txt
