@@ -6,6 +6,7 @@ BackgroundItem {
     property alias text: caption.text
     property bool primary: false
     property bool small: false
+    property color labelColour: highlighted || primary ? Theme.highlightColor : Theme.primaryColor
     property int labelSize: small ? Theme.fontSizeExtraSmall : Theme.fontSizeSmall
     property alias bold: caption.font.bold
     property alias italic: caption.font.italic
@@ -36,7 +37,7 @@ BackgroundItem {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: control.labelSize
-        color: control.highlighted || control.primary ? Theme.highlightColor : Theme.primaryColor
+        color: control.labelColour
         elide: Text.ElideRight
         textFormat: Text.PlainText
     }

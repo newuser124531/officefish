@@ -6,8 +6,14 @@ PinchArea {
     objectName: "documentCanvas"
     property var document: ({})
     property bool current
+    property bool presenting: false
     property bool sheet
     property bool editing
+    property bool slide
+    property bool formulaSelecting
+    property var formulaStart: null
+    property var formulaEnd: null
+    readonly property bool canSwipeSlides: slide && !editing && !continuous && viewArea.contentWidth <= viewArea.width + 2
     property bool canPoint
     property bool canSelect
     property bool allowBackSwipe
@@ -28,6 +34,16 @@ PinchArea {
     property var sizes: []
     readonly property var layout: pageLayout(sizes, viewArea.width, zoom, continuous, pagedIndex)
     readonly property int displayedPage: requestedPage >= 0 && continuous && !sheet ? requestedPage : layout.pages.length ? layout.pages[pageAt(viewArea.contentY + Math.min(gap + 2, viewArea.height / 2))].index : 0
+    readonly property real frozenWidth: paneExtent(document.columnEdges, document.frozenColumn, viewArea.width)
+    readonly property real frozenHeight: paneExtent(document.rowEdges, document.frozenRow, viewArea.height)
+    readonly property var frozenRegions: [
+        {key: "frozen-left", x: 0, y: frozenHeight, w: frozenWidth, h: viewArea.height - frozenHeight,
+         sourceX: 0, sourceY: viewArea.contentY + frozenHeight},
+        {key: "frozen-top", x: frozenWidth, y: 0, w: viewArea.width - frozenWidth, h: frozenHeight,
+         sourceX: viewArea.contentX + frozenWidth, sourceY: 0},
+        {key: "frozen-corner", x: 0, y: 0, w: frozenWidth, h: frozenHeight,
+         sourceX: 0, sourceY: 0}
+    ]
     property var visiblePages: []
     property int visibleFirst: -1
     property int visibleLast: -1
@@ -45,11 +61,24 @@ PinchArea {
     signal held(int pageNumber, real xMm, real yMm)
     signal doubleTapped(int pageNumber, real xMm, real yMm)
     signal rangeSelected(var start, var end)
+    signal formulaReference(var start, var end)
+    signal selectAxis(bool column, int index)
+    signal resizeAxis(bool column, int index, real millimetres)
+    signal selectSheet()
+    signal fillDragged(var end)
+    signal slideSwipe(int direction)
+    signal readingChanged()
     signal backRequested()
 
+    function paneExtent(edges, index, available) {
+        if (!sheet || !layout.pages.length || !edges || !index || index >= edges.length)
+            return 0
+        return Math.max(0, Math.min(available, edges[index] * layout.pages[0].scale))
+    }
+
     function pointAt(x, y, requirePage) {
-        var px = x + viewArea.contentX
-        var py = y + viewArea.contentY
+        var px = x + (x < frozenWidth ? 0 : viewArea.contentX)
+        var py = y + (y < frozenHeight ? 0 : viewArea.contentY)
         var paper = layout.pages[pageAt(py)]
         if (!paper || paper.scale <= 0)
             return null
@@ -87,8 +116,19 @@ PinchArea {
         var paper = endpoint && layout.pages[continuous && !sheet ? endpoint.page : 0]
         if (!paper || paper.index !== endpoint.page)
             return Qt.point(-1, -1)
-        return Qt.point(paper.x + endpoint.x * paper.scale - viewArea.contentX,
-                        paper.y + endpoint.y * paper.scale - viewArea.contentY)
+        var x = paper.x + endpoint.x * paper.scale
+        var y = paper.y + endpoint.y * paper.scale
+        return Qt.point(x - (x < frozenWidth ? 0 : viewArea.contentX),
+                        y - (y < frozenHeight ? 0 : viewArea.contentY))
+    }
+
+    function overlayPoint(endpoint) {
+        var point = viewportPoint(endpoint)
+        return point.x < 0 || point.y < 0 ? point : Qt.point(point.x + viewArea.x, point.y + viewArea.y)
+    }
+
+    function pointFromOverlay(x, y) {
+        return pointAt(x - viewArea.x, y - viewArea.y, true)
     }
 
     function extendSelection(x, y) {
@@ -161,6 +201,8 @@ PinchArea {
     }
 
     function updateTiles() {
+        if (presenting)
+            return
         if (!current || !layout.pages.length || viewArea.height <= 0) {
             visiblePages = []
             visibleFirst = -1
@@ -185,12 +227,51 @@ PinchArea {
                            area: Qt.rect(x, y, Math.min(2048, Math.ceil(viewArea.width + 2 * padding)),
                                          Math.min(2048, Math.ceil(viewArea.height + 2 * padding)))})
         }
+        if (sheet && layout.pages.length) {
+            var grid = layout.pages[0]
+            for (var pane = 0; pane < frozenRegions.length; ++pane) {
+                var region = frozenRegions[pane]
+                if (region.w > 0 && region.h > 0) {
+                    var sx = Math.max(0, Math.floor(region.sourceX - padding))
+                    var sy = Math.max(0, Math.floor(region.sourceY - padding))
+                    tiles.push({page: 0, key: region.key, size: Qt.size(grid.width, grid.height),
+                        area: Qt.rect(sx, sy, Math.min(2048, Math.ceil(region.w + 2 * padding)),
+                                              Math.min(2048, Math.ceil(region.h + 2 * padding)))})
+                }
+            }
+        }
         office.requestTiles(tiles)
     }
 
     function schedule() {
         if (!drawDelay.running)
             drawDelay.start()
+    }
+
+    function readingPosition() {
+        var paper = layout.pages[continuous && !sheet ? displayedPage : 0]
+        if (!paper)
+            return null
+        return {path: document.path, page: displayedPage, continuous: continuous, zoom: zoom,
+            x: viewArea.contentX / Math.max(1, viewArea.contentWidth),
+            offset: (viewArea.contentY - paper.y) / Math.max(1, paper.height)}
+    }
+
+    function restoreReadingPosition(position) {
+        viewArea.cancelFlick()
+        setZoom(position.zoom || 1, 0, 0)
+        var paper = layout.pages[continuous && !sheet ? pagedIndex : 0]
+        if (!paper)
+            return
+        positioning = true
+        viewArea.contentX = Math.max(0, Math.min(viewArea.contentWidth - viewArea.width,
+                                                (position.x || 0) * viewArea.contentWidth))
+        viewArea.contentY = Math.max(0, Math.min(viewArea.contentHeight - viewArea.height,
+                                    paper.y + (position.offset || 0) * paper.height))
+        requestedPage = paper.index
+        positioning = false
+        positionChanged.restart()
+        schedule()
     }
 
     function goToStart() {
@@ -211,12 +292,34 @@ PinchArea {
         viewArea.contentY = Math.max(0, Math.min(layout.pages[index].y, viewArea.contentHeight - viewArea.height))
         requestedPage = index
         positioning = false
+        readingChanged()
+        positionChanged.restart()
         schedule()
     }
 
     function goToSection(index) {
         viewArea.cancelFlick()
         viewArea.contentY = Math.max(0, Math.min(viewArea.contentHeight - viewArea.height, index * viewArea.height))
+    }
+
+    function goToPoint(index, x, y) {
+        var paper = layout.pages[continuous && !sheet ? index : 0]
+        if (!paper || paper.index !== index)
+            return
+        viewArea.cancelFlick()
+        positioning = true
+        var px = paper.x + x * paper.scale
+        var py = paper.y + y * paper.scale
+        if (!sheet || px >= frozenWidth)
+            viewArea.contentX = Math.max(0, Math.min(viewArea.contentWidth - viewArea.width,
+                px - Math.max(frozenWidth, viewArea.width / 2)))
+        if (!sheet || py >= frozenHeight)
+            viewArea.contentY = Math.max(0, Math.min(viewArea.contentHeight - viewArea.height,
+                py - Math.max(frozenHeight, viewArea.height / 4)))
+        requestedPage = index
+        positioning = false
+        positionChanged.restart()
+        schedule()
     }
 
     function caretRect(cursor) {
@@ -291,11 +394,22 @@ PinchArea {
     }
     onCanSelectChanged: if (!canSelect) finishSelection()
     onCurrentChanged: schedule()
+    onPresentingChanged: schedule()
     onLayoutChanged: schedule()
-    onPagedIndexChanged: if (!continuous && !sheet) goToStart()
+    onPagedIndexChanged: {
+        if (!continuous && !sheet)
+            goToStart()
+        readingChanged()
+    }
+    onFrozenWidthChanged: schedule()
+    onFrozenHeightChanged: schedule()
+    onDisplayedPageChanged: positionChanged.restart()
+    onZoomChanged: readingChanged()
+    onContinuousChanged: readingChanged()
     onPinchStarted: pinchStartZoom = zoom
     onPinchUpdated: setZoom(pinchStartZoom * pinch.scale, pinch.center.x, pinch.center.y)
 
+    Timer { id: positionChanged; interval: 0; onTriggered: canvas.readingChanged() }
     Timer { id: drawDelay; interval: 25; onTriggered: canvas.updateTiles() }
     Timer { id: selectionDelay; interval: 45; onTriggered: canvas.sendSelection() }
     Connections { target: office; onRevisionChanged: canvas.schedule() }
@@ -316,11 +430,15 @@ PinchArea {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: Math.max(width, canvas.layout.width)
         contentHeight: Math.max(height, canvas.layout.height)
-        onContentXChanged: canvas.schedule()
+        onContentXChanged: {
+            canvas.schedule()
+            canvas.readingChanged()
+        }
         onContentYChanged: {
             if (!canvas.positioning)
                 canvas.requestedPage = -1
             canvas.schedule()
+            canvas.readingChanged()
         }
         onWidthChanged: canvas.schedule()
         onHeightChanged: canvas.schedule()
@@ -397,8 +515,10 @@ PinchArea {
             coordinates: viewArea
             width: viewArea.contentWidth
             height: viewArea.contentHeight
-            enabled: canvas.canPoint || canvas.canSelect
-            allowHold: canvas.canSelect
+            enabled: canvas.canPoint || canvas.canSelect || canvas.slide
+            allowHold: canvas.canSelect || canvas.formulaSelecting
+            allowPageSwipe: canvas.canSwipeSlides
+            onPageSwiped: canvas.slideSwipe(direction)
             allowBackSwipe: canvas.allowBackSwipe
             onTappedAt: {
                 var at = canvas.pointAt(viewportX, viewportY, true)
@@ -416,13 +536,34 @@ PinchArea {
                 if (!at)
                     return
                 viewArea.cancelFlick()
+                if (canvas.formulaSelecting) {
+                    canvas.formulaStart = at
+                    canvas.formulaEnd = at
+                    return
+                }
                 canvas.pressPoint = at
                 canvas.wordRange = null
                 canvas.sheetRange = canvas.sheet
                 canvas.held(at.page, at.x, at.y)
             }
-            onExtendedTo: canvas.extendSelection(viewportX, viewportY)
-            onFinished: canvas.finishSelection()
+            onExtendedTo: {
+                if (canvas.formulaStart) {
+                    var point = canvas.pointAt(viewportX, viewportY, true)
+                    if (point)
+                        canvas.formulaEnd = point
+                } else {
+                    canvas.extendSelection(viewportX, viewportY)
+                }
+            }
+            onFinished: {
+                if (canvas.formulaStart) {
+                    canvas.formulaReference(canvas.formulaStart, canvas.formulaEnd)
+                    canvas.formulaStart = null
+                    canvas.formulaEnd = null
+                } else {
+                    canvas.finishSelection()
+                }
+            }
             onBackRequested: canvas.backRequested()
         }
         VerticalScrollDecorator { visible: canvas.sheet }
@@ -431,6 +572,7 @@ PinchArea {
 
     Item {
         anchors.fill: viewArea
+        z: 2
         clip: true
 
         Repeater {
@@ -463,33 +605,141 @@ PinchArea {
         onScrolled: canvas.extendSelection(canvas.selectionPointer.x, canvas.selectionPointer.y)
     }
 
+    MouseArea {
+        id: fillGrip
+        parent: canvas
+        z: 3
+        readonly property var bounds: canvas.document.selectedCell || ({})
+        readonly property point corner: bounds.width > 0 ? canvas.overlayPoint({
+            page:0, x:bounds.x + bounds.width, y:bounds.y + bounds.height
+        }) : Qt.point(-1, -1)
+        property point pointer: corner
+        width: Theme.itemSizeExtraSmall * 0.54
+        height: width
+        x: corner.x + (canvas.sheetRange ? width * 0.65 : 1) - width / 2
+        y: corner.y - height / 2
+        visible: pressed || (canvas.sheet && canvas.editing && !canvas.formulaSelecting && !office.busy
+                 && corner.x >= viewArea.x && corner.x + width / 2 < viewArea.x + viewArea.width
+                 && corner.y >= viewArea.y && corner.y < viewArea.y + viewArea.height)
+        preventStealing: true
+        Accessible.name: "Drag to fill cells"
+        onPressed: { pointer = corner; viewArea.cancelFlick() }
+        onPositionChanged: if (pressed) pointer = mapToItem(canvas, mouse.x, mouse.y)
+        onReleased: {
+            var at = canvas.pointFromOverlay(pointer.x, pointer.y)
+            if (at && Math.abs(pointer.x - corner.x) + Math.abs(pointer.y - corner.y) > Theme.paddingSmall)
+                canvas.fillDragged(at)
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Theme.paddingMedium
+            height: width
+            radius: 2
+            color: "#007d73"
+            border.color: "#e5fff7"
+        }
+    }
+
+    Repeater {
+        model: canvas.sheet ? 3 : 0
+        delegate: Rectangle {
+            readonly property var region: canvas.frozenRegions[index]
+            readonly property var tile: office.tiles[region.key] || ({})
+            readonly property var bounds: canvas.document.selectedCell || ({})
+            readonly property real scale: canvas.layout.pages.length ? canvas.layout.pages[0].scale : 0
+            x: viewArea.x + region.x
+            y: viewArea.y + region.y
+            width: region.w
+            height: region.h
+            visible: width > 0 && height > 0
+            clip: true
+            color: "white"
+
+            Image {
+                x: tile.area ? tile.area.x - region.sourceX : 0
+                y: tile.area ? tile.area.y - region.sourceY : 0
+                width: tile.area ? tile.area.width : 0
+                height: tile.area ? tile.area.height : 0
+                cache: false
+                source: tile.id ? "image://officefish/" + tile.id : ""
+            }
+            Rectangle {
+                visible: bounds.width > 0
+                x: (bounds.x || 0) * scale - region.sourceX
+                y: (bounds.y || 0) * scale - region.sourceY
+                width: (bounds.width || 0) * scale
+                height: (bounds.height || 0) * scale
+                border.width: 2
+                border.color: "#007d73"
+                color: "transparent"
+            }
+        }
+    }
+
     GridRuler {
         objectName: "sheetColumns"
         visible: canvas.sheet
         columns: true
-        x: viewArea.x
-        width: viewArea.width
+        x: viewArea.x + canvas.frozenWidth
+        width: viewArea.width - canvas.frozenWidth
         height: canvas.rulerHeight
         scalePerMm: canvas.layout.pages.length ? canvas.layout.pages[0].scale : 0
         edges: canvas.document.columnEdges || []
-        offset: viewArea.contentX
+        offset: viewArea.contentX + canvas.frozenWidth
         selected: canvas.document.column === undefined ? -1 : canvas.document.column
+        interactive: canvas.editing && !office.busy && !canvas.formulaSelecting
+        onSelectedAxis: canvas.selectAxis(true, index)
+        onResizedAxis: canvas.resizeAxis(true, index, millimetres)
     }
     GridRuler {
         visible: canvas.sheet
-        y: viewArea.y
+        y: viewArea.y + canvas.frozenHeight
         width: canvas.rulerWidth
-        height: viewArea.height
+        height: viewArea.height - canvas.frozenHeight
         scalePerMm: canvas.layout.pages.length ? canvas.layout.pages[0].scale : 0
         edges: canvas.document.rowEdges || []
-        offset: viewArea.contentY
+        offset: viewArea.contentY + canvas.frozenHeight
         selected: canvas.document.row === undefined ? -1 : canvas.document.row
+        interactive: canvas.editing && !office.busy && !canvas.formulaSelecting
+        onSelectedAxis: canvas.selectAxis(false, index)
+        onResizedAxis: canvas.resizeAxis(false, index, millimetres)
+    }
+    GridRuler {
+        visible: canvas.sheet && canvas.frozenWidth > 0
+        columns: true
+        x: viewArea.x
+        width: canvas.frozenWidth
+        height: canvas.rulerHeight
+        scalePerMm: canvas.layout.pages.length ? canvas.layout.pages[0].scale : 0
+        edges: canvas.document.columnEdges || []
+        selected: canvas.document.column === undefined ? -1 : canvas.document.column
+        interactive: canvas.editing && !office.busy && !canvas.formulaSelecting
+        onSelectedAxis: canvas.selectAxis(true, index)
+        onResizedAxis: canvas.resizeAxis(true, index, millimetres)
+    }
+    GridRuler {
+        visible: canvas.sheet && canvas.frozenHeight > 0
+        y: viewArea.y
+        width: canvas.rulerWidth
+        height: canvas.frozenHeight
+        scalePerMm: canvas.layout.pages.length ? canvas.layout.pages[0].scale : 0
+        edges: canvas.document.rowEdges || []
+        selected: canvas.document.row === undefined ? -1 : canvas.document.row
+        interactive: canvas.editing && !office.busy && !canvas.formulaSelecting
+        onSelectedAxis: canvas.selectAxis(false, index)
+        onResizedAxis: canvas.resizeAxis(false, index, millimetres)
     }
     Rectangle {
         visible: canvas.sheet
         width: canvas.rulerWidth
         height: canvas.rulerHeight
         color: "#dce5df"
+        MouseArea {
+            anchors.fill: parent
+            enabled: canvas.editing && !office.busy && !canvas.formulaSelecting
+            Accessible.name: "Select entire sheet"
+            onClicked: canvas.selectSheet()
+        }
     }
     ScrollHandle {
         anchors.top: parent.top

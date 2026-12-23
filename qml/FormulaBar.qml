@@ -3,15 +3,37 @@ import Sailfish.Silica 1.0
 
 Item {
     id: bar
-    height: Theme.itemSizeSmall
+    implicitHeight: Theme.itemSizeExtraSmall + (suggestions.length ? Theme.itemSizeExtraSmall : 0)
     property string address: ""
     property bool entering: false
     property bool editable: true
     property bool working: false
+    property var availableFunctions: []
     property alias value: field.text
     readonly property bool formula: entering && /^\s*=/.test(field.text)
     property int referenceStart: -1
     property int referenceEnd: -1
+    readonly property string functionPrefix: {
+        if (!formula || !field.activeFocus || field.inputMethodComposing || field.selectionStart !== field.selectionEnd)
+            return ""
+        var left = field.text.slice(0, field.cursorPosition)
+        var right = field.text.slice(field.cursorPosition)
+        if (/^[A-Za-z0-9_'!(]/.test(right))
+            return ""
+        var token = /(?:[=(,+\-*/^&;<>]|^)[ \t]*([A-Za-z][A-Za-z.]+)$/.exec(left)
+        return token ? token[1].toUpperCase() : ""
+    }
+    readonly property var suggestions: {
+        var found = []
+        if (!functionPrefix)
+            return found
+        for (var index = 0; index < availableFunctions.length && found.length < 6; ++index) {
+            var name = availableFunctions[index]
+            if (name.indexOf(functionPrefix) === 0)
+                found.push(name)
+        }
+        return found
+    }
 
     signal begin()
     signal accept()
@@ -52,7 +74,7 @@ Item {
         if (!formula) {
             replaceValue("=" + name + "(")
         } else {
-            var start = field.selectionStart
+            var start = functionPrefix ? field.cursorPosition - functionPrefix.length : field.selectionStart
             field.remove(start, field.selectionEnd)
             field.insert(start, name + "(")
             field.cursorPosition = start + name.length + 1
@@ -73,7 +95,10 @@ Item {
     }
 
     Rectangle {
-        anchors.fill: parent
+        id: barBackground
+        anchors.top: parent.top
+        width: parent.width
+        height: Theme.itemSizeExtraSmall
         color: Theme.rgba(Theme.primaryColor, 0.075)
         border.width: 1
         border.color: Theme.rgba(Theme.primaryColor, 0.14)
@@ -83,7 +108,7 @@ Item {
         id: addressLabel
         anchors.left: parent.left
         anchors.leftMargin: Theme.paddingSmall
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barBackground.verticalCenter
         width: Math.min(implicitWidth, parent.width * 0.23)
         text: bar.address || "—"
         bold: true
@@ -99,7 +124,7 @@ Item {
         anchors.leftMargin: Theme.paddingSmall
         anchors.right: quickFunctions.visible ? quickFunctions.left : parent.right
         anchors.rightMargin: Theme.paddingSmall
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barBackground.verticalCenter
         height: Theme.itemSizeExtraSmall * 0.85
         radius: Theme.paddingSmall
         clip: true
@@ -157,7 +182,7 @@ Item {
     CompactButton {
         id: quickFunctions
         anchors.right: confirm.visible ? confirm.left : parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barBackground.verticalCenter
         width: Theme.itemSizeExtraSmall
         visible: bar.editable
         text: "ƒx"
@@ -168,12 +193,27 @@ Item {
     CompactButton {
         id: confirm
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barBackground.verticalCenter
         width: Theme.itemSizeExtraSmall
         visible: bar.editable && bar.entering
         enabled: !bar.working
         text: "✓"
         Accessible.name: "Commit cell"
         onClicked: bar.accept()
+    }
+
+    SilicaListView {
+        anchors.top: barBackground.bottom
+        width: parent.width
+        height: visible ? Theme.itemSizeExtraSmall : 0
+        visible: bar.suggestions.length > 0
+        orientation: ListView.Horizontal
+        clip: true
+        model: bar.suggestions
+        delegate: CompactButton {
+            text: modelData + "("
+            enabled: !bar.working
+            onClicked: bar.insertFunction(modelData)
+        }
     }
 }

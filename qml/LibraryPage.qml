@@ -5,16 +5,55 @@ import Sailfish.Pickers 1.0
 Page {
     id: home
     allowedOrientations: Orientation.All
-    signal documentChosen(string path)
+    signal documentChosen(string path, var options)
 
     Component {
         id: picker
         FilePickerPage {
-            title: "Open document"
+            property bool asText: false
+            title: asText ? "Choose text file" : qsTranslate("OfficeFish", "Open file")
             onSelectedContentPropertiesChanged: {
                 var path = selectedContentProperties ? selectedContentProperties.filePath : ""
                 if (path)
-                    home.documentChosen(path)
+                    home.documentChosen(path, asText ? {askText: true} : {})
+            }
+        }
+    }
+
+    Component {
+        id: newFile
+        NewFilePage { onCreated: home.documentChosen(path, options) }
+    }
+
+    Component {
+        id: recovery
+        RecoveryPage {
+            onRestore: {
+                pageStack.pop(home)
+                home.documentChosen(path, options)
+            }
+        }
+    }
+
+    Component {
+        id: examples
+        Page {
+            allowedOrientations: Orientation.All
+            SilicaListView {
+                anchors.fill: parent
+                model: office.examples()
+                header: PageHeader { title: qsTranslate("OfficeFish", "Example documents") }
+                delegate: ToolRow {
+                    width: ListView.view.width
+                    title: modelData.title
+                    detail: modelData.name
+                    onClicked: {
+                        var path = modelData.path
+                        pageStack.pop()
+                        home.documentChosen(path, {example: true, readOnly: true})
+                    }
+                }
+                VerticalScrollDecorator {}
             }
         }
     }
@@ -56,8 +95,7 @@ Page {
                     Button {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Licence and credits"
-                        onClicked: Qt.openUrlExternally("https://github.com/newuser124531/officefish/blob/v"
-                                                      + Qt.application.version + "/UPSTREAM.md")
+                        onClicked: pageStack.push(licencesPage)
                     }
                     Button {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -70,6 +108,9 @@ Page {
         }
     }
 
+    Component { id: languages; LanguagePage {} }
+    Component { id: licencesPage; LicencesPage {} }
+
     SilicaListView {
         id: launcher
         objectName: "recentFiles"
@@ -81,18 +122,38 @@ Page {
                 visible: launcher.count > 0
                 onClicked: office.clearRecentFiles()
             }
-            MenuItem { text: "About"; onClicked: pageStack.push(aboutPage) }
+            MenuItem { text: qsTranslate("OfficeFish", "Open as text"); onClicked: pageStack.push(picker, {asText: true}) }
+            MenuItem { text: qsTranslate("OfficeFish", "Example documents"); onClicked: pageStack.push(examples) }
+            MenuItem { text: qsTranslate("OfficeFish", "Recovery drafts"); onClicked: pageStack.push(recovery) }
+            MenuItem {
+                text: qsTranslate("OfficeFish", "Language")
+                visible: typeof officeLanguage !== "undefined"
+                onClicked: pageStack.push(languages)
+            }
+            MenuItem { text: qsTranslate("OfficeFish", "About"); onClicked: pageStack.push(aboutPage) }
         }
         header: Column {
             width: launcher.width
             PageHeader { title: "OfficeFish" }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Open file"
+                text: qsTranslate("OfficeFish", "Open file")
                 enabled: !office.busy
                 onClicked: pageStack.push(picker)
             }
-            SectionTitle { text: "Recent files"; visible: launcher.count > 0 }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTranslate("OfficeFish", "Create document")
+                enabled: !office.busy
+                onClicked: pageStack.push(newFile)
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: office.recoveryFiles.length > 0
+                text: qsTranslate("OfficeFish", "Recovery drafts") + " (" + office.recoveryFiles.length + ")"
+                onClicked: pageStack.push(recovery)
+            }
+            SectionTitle { text: qsTranslate("OfficeFish", "Recent files"); visible: launcher.count > 0 }
         }
         delegate: BackgroundItem {
             width: launcher.width
@@ -100,13 +161,13 @@ Page {
             enabled: !office.busy
             Accessible.name: modelData.name
             Accessible.role: Accessible.Button
-            onClicked: home.documentChosen(modelData.path)
+            onClicked: home.documentChosen(modelData.path, {})
 
             Column {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: Theme.horizontalPageMargin
-                anchors.rightMargin: Theme.horizontalPageMargin
+                anchors.rightMargin: removeRecent.width + Theme.paddingSmall
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.paddingSmall / 2
                 Label {
@@ -123,6 +184,15 @@ Page {
                     color: Theme.secondaryColor
                     elide: Text.ElideLeft
                 }
+            }
+            IconButton {
+                id: removeRecent
+                width: Theme.itemSizeExtraSmall
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                icon.source: "image://theme/icon-m-clear"
+                Accessible.name: "Remove %1 from recent files".arg(modelData.name)
+                onClicked: office.removeRecentFile(modelData.path)
             }
         }
         VerticalScrollDecorator {}

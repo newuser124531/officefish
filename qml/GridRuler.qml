@@ -8,6 +8,9 @@ Rectangle {
     property real scalePerMm: 0
     property real offset: 0
     property int selected: -1
+    property bool interactive: false
+    signal selectedAxis(int index)
+    signal resizedAxis(int index, real millimetres)
     readonly property real extent: columns ? width : height
     readonly property int first: edgeIndex(offset)
     readonly property int last: edgeIndex(offset + extent)
@@ -61,6 +64,41 @@ Rectangle {
                     Math.max(9, Math.min(parent.width, parent.height) * 0.62))
                 font.bold: parent.entry === ruler.selected
                 color: "#344b41"
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: ruler.interactive && parent.span > 0
+                preventStealing: true
+                property real origin: 0
+                property real delta: 0
+                property bool edge: false
+                onPressed: {
+                    var point = mapToItem(ruler, mouse.x, mouse.y)
+                    origin = ruler.columns ? point.x : point.y
+                    edge = parent.span - (ruler.columns ? mouse.x : mouse.y)
+                        <= Math.min(parent.span * 0.45, Theme.paddingSmall * 1.6)
+                    delta = 0
+                }
+                onPositionChanged: if (pressed && edge) {
+                    var point = mapToItem(ruler, mouse.x, mouse.y)
+                    delta = (ruler.columns ? point.x : point.y) - origin
+                }
+                onReleased: {
+                    if (edge && Math.abs(delta) >= Theme.paddingSmall / 2)
+                        ruler.resizedAxis(parent.entry, Math.max(0.1, (parent.span + delta) / ruler.scalePerMm))
+                    else
+                        ruler.selectedAxis(parent.entry)
+                    delta = 0
+                }
+                onCanceled: delta = 0
+                Rectangle {
+                    visible: parent.pressed && parent.edge
+                    x: ruler.columns ? parent.width + parent.delta - width : 0
+                    y: ruler.columns ? 0 : parent.height + parent.delta - height
+                    width: ruler.columns ? 2 : parent.width
+                    height: ruler.columns ? parent.height : 2
+                    color: Theme.highlightColor
+                }
             }
         }
     }

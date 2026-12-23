@@ -1,0 +1,53 @@
+--- a/src/Document.cpp
++++ b/src/Document.cpp
+@@ -7,6 +7,7 @@
+ #include "Common/OfficeFileErrorDescription.h"
+ #include "Common/OfficeFileFormatDefines.h"
+ #include "Common/OfficeFileFormats.h"
++#include "Common/OfficeFileFormatChecker.h"
+ #include "DesktopEditor/common/Base64.h"
+ #include "DesktopEditor/common/Directory.h"
+ #include "DesktopEditor/common/File.h"
+@@ -390,6 +391,26 @@
+ 		Timer timer;
+ 		// An encrypted file is decrypted first: docbuilder takes the kind of document from the
+ 		// file it opens, which for an encrypted one is an encrypted container
++		std::wstring extension = path.substr(path.find_last_of(L'.') + 1);
++		std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
++		// The native PDF reader receives its password directly.
++		if (extension == L"pdf" && !password.empty())
++			return OpenPdf(path, tempDir, password);
++
++		// The binary converter can report a generic parameter/DRM error when it
++		// encounters an encrypted OOXML wrapper. Identify the wrapper first.
++		COfficeFileFormatChecker checker;
++		std::wstring documentID;
++		const bool ooxml = extension == L"docx" || extension == L"xlsx" || extension == L"pptx"
++			|| extension == L"docm" || extension == L"dotx"
++			|| extension == L"xlsm" || extension == L"xltx"
++			|| extension == L"pptm" || extension == L"ppsx";
++		const bool protectedOffice = ooxml && checker.isMS_OFFCRYPTOFormatFile(path, documentID);
++		if (protectedOffice && password.empty())
++		{
++			Close();
++			return ERROR_PASSWORD;
++		}
+ 		std::wstring openPath = path;
+ 		if (!password.empty())
+ 		{
+@@ -397,11 +418,13 @@
+ 			if (decrypted != 0)
+ 			{
+ 				Close();
++				if (protectedOffice && (decrypted == (AVS_FILEUTILS_ERROR_CONVERT_DRM & 255)
++						|| decrypted == (AVS_FILEUTILS_ERROR_CONVERT_PARAMS & 255)
++						|| decrypted == (AVS_FILEUTILS_ERROR_CONVERT & 255)))
++					return ERROR_PASSWORD;
+ 				return decrypted;
+ 			}
+ 		}
+-		std::wstring extension = path.substr(path.find_last_of(L'.') + 1);
+-		std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
+ 		// An empty text file: x2t converts none, so a copy with one empty line
+ 		if (TextFile::IsTextFormat(extension) && IsEmptyFile(openPath))
+ 		{

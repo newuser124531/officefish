@@ -1,0 +1,139 @@
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+
+Page {
+    id: tools
+    allowedOrientations: Orientation.All
+    readonly property var chart: office.document.chart || ({})
+    readonly property bool workbook: office.document.kind === "sheet"
+    readonly property bool selectedChart: chart.type !== undefined
+    property int slideIndex: -1
+    property var drawConnector
+
+    function choose(kind, labels, values, callback) {
+        pageStack.push(picker, {title:kind, choices:labels.map(function(label, index) {
+            return {label:label, value:values[index]}
+        }), choose:callback})
+    }
+
+    function chartType(command) {
+        choose("Chart type", ["Column", "Bar", "Line", "Scatter", "Pie"],
+            ["barNormal", "hBarNormal", "lineNormal", "scatter", "pie"], function(type) {
+                office.edit(command, [type, slideIndex])
+            })
+    }
+
+    Component { id: picker; ChoicePage {} }
+    Component {
+        id: titles
+        Dialog {
+            allowedOrientations: Orientation.All
+            canAccept: !office.busy && tools.selectedChart
+            onAccepted: office.edit("setChartTitles", [name.text, horizontal.text, vertical.text])
+            Column {
+                width: parent.width
+                DialogHeader { title: "Chart labels"; acceptText: "Save labels" }
+                TextField { id: name; width: parent.width; label: "Chart title"; text: tools.chart.titleText || "" }
+                TextField { id: horizontal; width: parent.width; label: "Horizontal axis"; text: tools.chart.horizontalTitle || "" }
+                TextField { id: vertical; width: parent.width; label: "Vertical axis"; text: tools.chart.verticalTitle || "" }
+            }
+        }
+    }
+    Component {
+        id: dataRange
+        Dialog {
+            allowedOrientations: Orientation.All
+            canAccept: !office.busy && tools.selectedChart && !!address.text.trim()
+            onAccepted: office.edit("setChartRange", [address.text.trim()])
+            Column {
+                width: parent.width
+                DialogHeader { title: "Chart data range"; acceptText: "Set range" }
+                TextField {
+                    id: address
+                    width: parent.width
+                    label: "Worksheet range"
+                    placeholderText: "Sheet1!A1:B6"
+                    text: tools.chart.range || ""
+                    inputMethodHints: Qt.ImhNoAutoUppercase
+                }
+            }
+        }
+    }
+    Component {
+        id: embeddedData
+        Dialog {
+            allowedOrientations: Orientation.All
+            readonly property var details: office.document.details || ({})
+            canAccept: !office.busy && tools.selectedChart && !!values.text.trim()
+            Component.onCompleted: office.edit("chartTable", [])
+            onAccepted: office.edit("setChartTable", [values.text])
+            SilicaFlickable {
+                anchors.fill: parent
+                contentHeight: fields.height
+                Column {
+                    id: fields
+                    width: parent.width
+                    DialogHeader { title: "Chart data"; acceptText: "Save data" }
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        wrapMode: Text.WordWrap
+                        text: "The first row names the series. Use tabs between columns and put one category on each line."
+                    }
+                    TextArea {
+                        id: values
+                        width: parent.width
+                        text: details.chartTable || ""
+                        label: "Tab-separated values"
+                        inputMethodHints: Qt.ImhNoAutoUppercase
+                    }
+                    ToolRow {
+                        title: "Insert tab"
+                        onClicked: {
+                            var cursor = values.cursorPosition
+                            values.text = values.text.slice(0, cursor) + "\t" + values.text.slice(cursor)
+                            values.cursorPosition = cursor + 1
+                        }
+                    }
+                }
+                VerticalScrollDecorator {}
+            }
+        }
+    }
+    SilicaFlickable {
+        anchors.fill: parent
+        contentHeight: controls.height
+        Column {
+            id: controls
+            width: parent.width
+            enabled: !office.busy
+            PageHeader { title: "Shapes and charts" }
+            ToolRow {
+                title: "Insert shape"
+                onClicked: tools.choose(title, ["Rectangle", "Rounded rectangle", "Ellipse", "Triangle",
+                    "Arrow", "Line", "Elbow connector", "Text box"],
+                    ["rect", "roundRect", "ellipse", "triangle", "rightArrow", "line", "bentConnector3", "textRect"],
+                    function(preset) { office.edit("insertShape", [preset, tools.slideIndex]) })
+            }
+            ToolRow {
+                title: "Draw an elbow connector"
+                enabled: !!tools.drawConnector
+                onClicked: {
+                    var start = tools.drawConnector
+                    pageStack.pop()
+                    start()
+                }
+            }
+            ToolRow {
+                title: "Insert chart"
+                detail: tools.workbook ? "Uses the selected cell range" : ""
+                onClicked: tools.chartType("insertChartByName")
+            }
+            ToolRow { title: "Change chart type"; enabled: tools.selectedChart; onClicked: tools.chartType("changeChartByName") }
+            ToolRow { title: "Chart labels"; enabled: tools.selectedChart; onClicked: pageStack.push(titles) }
+            ToolRow { title: "Data range"; visible: tools.workbook; enabled: tools.selectedChart; onClicked: pageStack.push(dataRange) }
+            ToolRow { title: "Edit chart data"; visible: !tools.workbook; enabled: tools.selectedChart; onClicked: pageStack.push(embeddedData) }
+        }
+        VerticalScrollDecorator {}
+    }
+}

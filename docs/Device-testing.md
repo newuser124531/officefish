@@ -1,0 +1,53 @@
+# Device testing
+
+Install the release candidate on an ARM64 Sailfish device. For a Harpoon
+prerelease, enable prereleases in the OfficeFish entry. Open the sample
+documents in flight mode.
+
+| Check | Expected result |
+| --- | --- |
+| Picker, native **Open with**, **Share** and recent files | Each entry point opens the same local document. Multiple file requests queue while editing. Cancelling leaves the active document and edits intact. |
+| Create document and duplicate confirmation | Choose Text document, switch to Spreadsheet, then choose a format from each group. Create and reopen DOCX, ODT, RTF, XLSX, ODS, CSV, TSV, TXT, MD and a custom source name without an extension. Try an existing name in a writable folder and then cancel. |
+| Same-format save and export | Edit and reopen DOCX, ODT, XLSX, ODS, RTF and XLS. Export a legacy DOC as DOCX or ODT. Reopen exported files in an independent reader. |
+| Spreadsheet formula | Enter a formula with the keyboard open. Tap a cell, select a range and switch sheets to insert a reference. Commit and reopen the workbook. Cancel a second formula. |
+| Table import | Check a UTF-16 TSV, a pipe-separated file, and a semicolon CSV with decimal commas and quoted line breaks. Save a change and check the raw file. |
+| Reading mode | Open a long PDF or document. Change modes from the toolbar and directly from Document options. The menu should stay open and the page should stay in place. Close and reopen the document. Check the restored mode, page, zoom and offset. Add and edit a note in an unprotected PDF. |
+| Password | Use a missing, wrong and correct password on a supported DOCX, XLSX, PPTX and PDF. Check that the input files stay intact. The SDK fixture password is officefish-fixture. |
+| Presentations | Create and reopen PPTX and ODP. Add, duplicate, move, hide and delete slides. Change a layout, edit a text box and notes, reopen the result, and export a slide or PDF range. |
+| PDF tools | Find text and follow an outline and an internal link. Try external link confirmation, zoom and rotation. Fill text, choice and checkbox fields. Draw, erase and undo ink. Place, move, resize and delete a signature. Reopen the saved file in a second reader. |
+| Draft recovery | Edit each editor type, allow time for a checkpoint, terminate the app and reopen it. Restore a draft, save a copy and discard another draft. Change the original externally, then verify that restoring a draft cannot replace the changed file. |
+| Source | Create and reopen JS, CSS, PY, TEX, JSON and Markdown. Edit a Makefile, a hidden ignore file and an extensionless Python script. Verify mixed line endings after saving, and reopen at the last caret and scroll position. Try regex captures, invalid patterns, replacement preview, replace all and undo. Verify Markdown preview and export in flight mode. |
+| Word layout | Set a custom bullet, change list level and start numbering at 7. Insert odd and even section breaks and change column spacing. Set header and footer distances and restart page numbering in one section. Insert a page count. Follow footnotes and endnotes in both directions. Reopen DOCX and ODT and compare the results. |
+| Style previews | Choose a Word table size on the grid and pick a style. Apply a cell style to a spreadsheet range, then save and reopen both documents. |
+| Document formatting and comments | Change page setup, paragraph spacing, direction and indentation. Add a comment on selected text, edit it, reply, resolve and reopen it. Save a DOCX and inspect the reopened document. |
+| Workbook tools | Merge and undo. Change alignment, text angle and cell style. Duplicate, reorder and colour tabs, then hide and show a tab. Check restored scroll and cell selection while switching sheets. Save and reopen in an independent reader. |
+| 0.2.8 worksheets | Paste text with empty and numeric cells, then copy a workbook range and try values, formulas, formats and transpose. Drag fill and resize a header. Select a merged range with frozen rows and columns. Enter a malformed formula and correct it. Add a cell comment, reply, edit, resolve and reopen it in XLSX and ODS. |
+| 0.2.8 PDF and reviews | Open `tests/fixtures/rotated-form.pdf`. Jump to the required field and the invalid numeric field in both reading modes. Correct the value, add a free-text box, change its font and reopen the file. Filter tracked changes by author and select, accept or reject a change. |
+| 0.2.8 objects and source | Take portrait and landscape photos in a document, workbook and slide. Check orientation, aspect ratio and output in a second reader. Draw a connector between two shapes and move one shape. In a source file, toggle whitespace and guides, match brackets and use the physical keyboard shortcuts. |
+| 0.2.9 keyboard regression | On Sailfish OS 5.2.0.23, open the R7-Documents blank DOCX from [forum post 31](https://forum.sailfishos.org/t/officefish-office-suite-and-document-editor-for-sailfish-os/38194/31). Test the English and German keyboards. Turn Shift off, type several lowercase letters, use Shift for a deliberate capital, then enter an accented character. Repeat in an OfficeFish-created ODT and reopen the saved files. |
+| 0.2.9 create, paste and print | Copy several lines of email text, including a blank line and mixed-case words. Create an ODT. It opens for editing. Tap Paste, undo once and paste again. Use Print before saving, select SeaPrint with its share plugin installed, and confirm that the PDF and printed page include the pasted text. Save the ODT, reopen it and check the same content. Cancel a second print from the sharing sheet and check that the document remains editable. |
+| Cancel conversion | Cancel a large Open or Export while the converter runs. Retry the operation. Cancel a Save and verify that your edits stay open and the original file is unchanged. |
+| Language | Choose Português in the library, restart, verify translated common controls, then switch back to Follow system. |
+| Output | Reopen the generated PDF, PNG and HTML, share the generated file and send a PDF to an installed print target. |
+
+Sailjail declares camera permission at launch. The camera starts when the user
+opens Take a photo. The captured image is staged in a private temporary
+directory and imported through the normal picture decoder.
+
+Collect relevant logs using the Jolla’s SSH address. Review the output for
+file paths or other private details before sharing it.
+
+```sh
+ssh "$JOLLA_SSH_TARGET" 'journalctl --user -b --no-pager | grep -Ei "harbour-officefish|officefish" | tail -80'
+```
+
+## P0 acceptance checks
+
+| Tracker items | Packaged verification and device checks |
+| --- | --- |
+| 001, 002, 109, 121 | Compare the desktop MIME declarations with the registry. Run the numbered extension fixtures and test duplicate opens, Save a copy and open, and protected input on the Jolla. An arbitrary custom suffix uses the in-app plain-text route. Sailfish selects apps using its own MIME database. |
+| 007, 163, 184 | Preview a UTF-16 table with a long quoted record, change the decimal mark, create a TAB alias, and reopen after a grid edit. Check the encoding preview, BOM and line endings with TXT, TEXT and LOG. |
+| 120, 146 | The RPM runs format, licence and engine checks. Confirm a bad password prompt, an unsupported input, a corrupt input and a write failure on the device. The publisher downloads and checks the public release assets. Finish the upgrade through Harpoon. |
+| 137 | The jump regression exercises the same clamped offset for two adjacent destinations. On the Jolla, jump, change viewing mode, zoom, close and reopen. |
+| 143, 152, 161, 162 | Rich fixtures cover A4 layout, headings, tables, links, charts, frozen panes, typed cells, formulas and active-sheet export. Reopen outputs independently. Check the guarded XLS save on a basic workbook and use a modern export for a workbook outside the verified subset. |
+| 187, 188 | Check manual source syntax, diagnostics, outlines and JSON indentation. Reopen source files and verify that untouched text retains the original byte sequence. |

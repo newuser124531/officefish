@@ -1,62 +1,76 @@
 # OfficeFish
 
-OfficeFish is an offline document editor for Sailfish OS. It combines a native
-Silica interface with the Euro-Office editing engine. The RPM includes the
-engine, editor assets, fonts and format converter. Editing requires no account
-or server.
+OfficeFish is a native, offline office suite for Sailfish OS. Create, read and
+edit local documents, spreadsheets, presentations, PDFs and source files
+from a single library.
 
-## Install
+## Features
 
-Download the ARM64 RPM, matching source archive and SHA-256 checksums
-from [GitHub Releases](https://github.com/newuser124531/officefish/releases).
-For Harpoon, add the OfficeFish GitHub repository as an app source. The build
-targets Sailfish OS 5.2 on ARM64. See [DEVELOPMENT.md](DEVELOPMENT.md) for
-building and installing from source.
+- Format text documents, work with tables, and review comments and changes.
+- Edit spreadsheets with formulas, cross-sheet references and charts.
+- Create and present slide decks, edit speaker notes and export PDF handouts.
+- Read and annotate PDFs, fill supported forms and add a drawn signature.
+- Edit text, Markdown and source files with syntax highlighting and local
+  diagnostics. Preview Markdown and HTML offline.
+- Resume reading from the last position, recover unsaved drafts and share
+  files through Sailfish OS.
 
-## Open and edit
+See [Compatibility](docs/Compatibility.md) for the supported formats and save options.
 
-Open a file from **Recent files** or **Open file**. In compatible Sailfish
-apps, choose **OfficeFish** from **Open with** or **Open in OfficeFish**
-from **Share**. Files open in reading view. Tap **Edit** to type at the
-cursor or edit a cell. Touch and hold to select, then drag the selection
-handles. **Done** returns to reading. If changes are pending when you
-leave, OfficeFish offers **Save**, **Discard** and **Cancel**.
+## Installation
 
-| Format | Editing and saving |
+**Harpoon.** Install the matching RPM from
+[Harpoon Releases](https://github.com/JuhaniLehtimaeki/Harpoon/releases/latest).
+Open Harpoon, pull down the app list, select **Add app** and paste
+`https://github.com/newuser124531/officefish`. Open the OfficeFish entry and
+install it. Enable prereleases for OfficeFish in Harpoon to receive test builds.
+
+**GitHub.** Download the ARM64 RPM from
+[OfficeFish Releases](https://github.com/newuser124531/officefish/releases)
+on your Sailfish device and open the download in **Settings → Transfers**.
+OfficeFish targets Sailfish OS 5.2 on ARM64.
+See [Installation and updates](docs/Installation.md) for the full steps.
+
+## Getting Started
+
+Open OfficeFish from the app grid and choose **Open file**, **Create document**
+or a recent file. Tap **Edit** to make changes and **Done** to return to
+reading. The [user guide](docs/User-guide.md) covers the editor, file options
+and workflows shown in the [screenshot gallery](https://github.com/newuser124531/officefish/tree/main/screenshots).
+
+## Development and maintenance
+
+- I developed my contributions with AI assistance.
+- I'm not a software developer by profession.
+- I will maintain and update OfficeFish.
+
+That disclosure applies to my contributions.
+
+OfficeFish is provided without warranty, to the extent permitted by law.
+The full terms are in the [licence](LICENSE). Please report reproducible
+problems through [GitHub Issues](https://github.com/newuser124531/officefish/issues).
+
+## Credits and licence
+
+OfficeFish is an independent, unofficial project. It uses Sailfish Silica,
+Qt Quick, C++ and the [Euro-Office](https://github.com/Euro-Office) editing
+engine, which is based on [ONLYOFFICE](https://github.com/ONLYOFFICE) by
+Ascensio System SIA. OfficeFish is unendorsed by Jolla, Euro-Office and
+ONLYOFFICE. Trademarks and media rights belong to their respective owners.
+
+OfficeFish source is licensed under the GNU Affero General Public License
+version 3 only (`AGPL-3.0-only`). Bundled components retain their own
+licences and notices. See [LICENSE](LICENSE) and [UPSTREAM.md](UPSTREAM.md).
+
+## Documentation
+
+| Using OfficeFish | Developing OfficeFish |
 | --- | --- |
-| DOCX, ODT, RTF | Edit and format text in the original format. RTF supports a subset of Word formatting. |
-| DOC | Edit the imported document and save it as DOCX. |
-| XLSX, ODS, XLS | Edit data, formulas, formatting and sheets, then save in the original format. |
-| CSV | Edit values in a single sheet and save as CSV. |
-| PDF | Add, edit or remove notes, highlight text, or convert an eligible page to editable objects. Save changes to PDF. Page conversion can change fonts and layout. |
-| TXT | Edit and save UTF-8 plain text. |
-| PY, TEX | Edit UTF-8 source with syntax highlighting and diagnostics. |
-| MD, MARKDOWN | Edit UTF-8 Markdown and switch between **Code** and **Formatted**. |
+| [Installation and updates](docs/Installation.md) | [Build and release](DEVELOPMENT.md) |
+| [User guide](docs/User-guide.md) | [Architecture](docs/Architecture.md) |
+| [Screenshots](https://github.com/newuser124531/officefish/tree/main/screenshots) | [Maintenance](DEVELOPMENT.md#maintenance) |
+| [Language coverage](docs/Languages.md) | [Dependencies](UPSTREAM.md) |
+| [Compatibility](docs/Compatibility.md) | [Contributing](CONTRIBUTING.md) |
+| [Privacy](docs/Privacy.md) | [Security](SECURITY.md) |
 
-Use the navigation bar to choose **Scroll** or **Page**, enter a page
-number or change zoom. Page numbers refer to document pages in PDF and
-word-processing documents, and screenfuls in workbooks and source files.
-In a workbook, swipe the sheet tabs or open the full sheet list. Tap another
-cell while entering a formula to insert its address. Use **ƒx** to pick a
-function.
-
-Open **Format** for text and cell styling or **Tools** for actions such
-as finding text, inserting content and managing sheets. Swipe down from
-the panel heading to close it. For PDFs, use **Place note** or
-**Note on selection**. Tap a note or open **PDF notes** to edit it.
-
-The source editor accepts UTF-8 text. Diagnostics flag Python
-syntax errors, unbalanced LaTeX delimiters and environments, and unclosed
-Markdown fences. Tap a diagnostic to jump to its line. Markdown preview
-renders locally and represents images by their alternative text.
-
-Tap the filename to rename it. **Save** checks for changes on disk before
-replacing the original. **Save a copy** creates a separate file beside the
-original and preserves pending edits in the editor. **Share** sends a file
-through Sailfish sharing. **Print** sends a print-ready PDF to an installed
-Sailfish print target.
-
-## Licence
-
-OfficeFish source is licensed under GNU AGPL v3 only. See [LICENSE](LICENSE)
-and [UPSTREAM.md](UPSTREAM.md) for dependency sources and licence notices.
+[Changelog](CHANGELOG.md) · [Third-party notices](UPSTREAM.md)

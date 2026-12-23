@@ -1,5 +1,15 @@
 <RCC>
     <qresource prefix="/officefish">
         <file>pdf-notes.js</file>
+        <file alias="languages.json">../translations/languages.json</file>
+        <file alias="interface.json">../translations/interface.json</file>
+        <file>word-tools.js</file>
+        <file alias="formats.tsv">../packaging/formats.tsv</file>
+        <file alias="templates/blank.docx">../packaging/templates/blank.docx</file>
+        <file alias="templates/blank.odt">../packaging/templates/blank.odt</file>
+        <file alias="templates/blank.xlsx">../packaging/templates/blank.xlsx</file>
+        <file alias="templates/blank.ods">../packaging/templates/blank.ods</file>
+        <file alias="templates/blank.pptx">../packaging/templates/blank.pptx</file>
+        <file alias="templates/blank.odp">../packaging/templates/blank.odp</file>
     </qresource>
 </RCC>
