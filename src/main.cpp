@@ -2,6 +2,7 @@
 #include "activation.h"
 #include "documentinput.h"
 #include "sourcestyler.h"
+#include "uilanguage.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -56,6 +57,8 @@ int main(int argc, char **argv)
     if (!dbusLaunch && hasRunningInstance(bus))
         return forwardToInstance(bus, args);
 
+    UiLanguage language;
+    app->installTranslator(&language);
     qmlRegisterType<SourceStyler>("OfficeFish", 1, 0, "SourceStyler");
     qmlRegisterType<DocumentInput>("OfficeFish", 1, 0, "DocumentInput");
     std::unique_ptr<QQuickView> view(SailfishApp::createView());
@@ -64,6 +67,7 @@ int main(int argc, char **argv)
     view->engine()->addImageProvider(QStringLiteral("officefish"), provider);
     Office office(provider);
     view->rootContext()->setContextProperty(QStringLiteral("office"), &office);
+    view->rootContext()->setContextProperty(QStringLiteral("officeLanguage"), &language);
     view->rootContext()->setContextProperty(QStringLiteral("documentActivation"), &activation);
     view->setSource(SailfishApp::pathTo(QStringLiteral("qml/harbour-officefish.qml")));
     if (view->status() == QQuickView::Error)

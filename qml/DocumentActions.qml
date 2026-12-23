@@ -8,16 +8,18 @@ Column {
     property bool canSave
     property bool source
     property bool pdf
+    property bool clipboardPaste
     property bool formatting
     property bool placingNote
     property bool selectionNote
-    property string saveText: "Save"
+    property string saveText: qsTranslate("OfficeFish", "Save")
     property var format: ({})
     property bool canUndo
     property bool canRedo
     property int issueCount: 0
 
     signal edit()
+    signal pasteText()
     signal save()
     signal tools()
     signal showFormat()
@@ -48,7 +50,7 @@ Column {
             width: parent.width
             height: parent.height
             labelSize: Theme.fontSizeMedium
-            text: "Edit"
+            text: qsTranslate("OfficeFish", "Edit")
             primary: true
             enabled: actions.ready
             onClicked: actions.edit()
@@ -102,7 +104,7 @@ Column {
         height: visible ? Theme.itemSizeSmall : 0
         spacing: Theme.paddingSmall
         readonly property int count: actions.pdf
-            ? (actions.selectionNote ? 4 : 3) : actions.formatting ? 3 : 2
+            ? (actions.selectionNote ? 4 : 3) : (actions.formatting ? 3 : 2) + (actions.clipboardPaste ? 1 : 0)
         readonly property real itemWidth: (width - (count - 1) * spacing) / count
 
         CompactButton {
@@ -110,7 +112,7 @@ Column {
             width: command.itemWidth
             height: parent.height
             text: actions.source ? (actions.issueCount ? "Issues (" + actions.issueCount + ")" : "Diagnostics")
-                 : actions.pdf ? "Notes" : "Tools"
+                 : actions.pdf ? "Notes" : qsTranslate("OfficeFish", "Tools")
             enabled: actions.ready
             onClicked: {
                 if (actions.source) actions.diagnostics()
@@ -123,10 +125,19 @@ Column {
             width: command.itemWidth
             height: parent.height
             visible: actions.editing && (actions.pdf || actions.formatting)
-            text: actions.pdf ? (actions.placingNote ? "Cancel" : "Place note") : "Format"
+            text: actions.pdf ? (actions.placingNote ? qsTranslate("OfficeFish", "Cancel") : "Place note") : qsTranslate("OfficeFish", "Format")
             small: actions.pdf && actions.selectionNote
             enabled: actions.ready
             onClicked: actions.pdf ? actions.placeNote() : actions.showFormat()
+        }
+        CompactButton {
+            objectName: "pasteText"
+            width: command.itemWidth
+            height: parent.height
+            visible: actions.clipboardPaste
+            text: "Paste"
+            enabled: actions.ready && office.clipboardTextAvailable
+            onClicked: actions.pasteText()
         }
         CompactButton {
             width: command.itemWidth

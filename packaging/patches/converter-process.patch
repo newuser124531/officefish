@@ -1,0 +1,42 @@
+--- a/src/Document.h
++++ b/src/Document.h
+@@ -29,6 +29,7 @@
+ 		// and the font index (fonts/AllFonts.js, fonts/font_selection.bin).
+ 		static bool Initialize(const std::wstring& runtimeDir);
+ 		static void Dispose();
++		static void SetExternalConverter(int (*converter)(const wchar_t*));
+ 
+ 		// Fonts of the engine (for DrawingDocument); null before Initialize
+ 		static NSFonts::IApplicationFonts* GetFonts();
+--- a/src/Document.cpp
++++ b/src/Document.cpp
+@@ -75,6 +75,7 @@
+ 		// Fonts shared by all tiles, so drawing a tile doesn't reload the font index
+ 		NSFonts::IApplicationFonts* g_fonts = nullptr;
+ 		std::wstring g_runtimeDir;
++		int (*g_externalConverter)(const wchar_t*) = nullptr;
+ 
+ #ifdef __ANDROID__
+ 		// docbuilder starts the x2t executable to convert; Android apps can't, so run x2t in-process
+@@ -90,6 +91,8 @@
+ 		// Runs x2t with a task file, as docbuilder does
+ 		int RunX2t(const std::wstring& paramsPath)
+ 		{
++			if (g_externalConverter)
++				return g_externalConverter(paramsPath.c_str());
+ #ifdef __ANDROID__
+ 			return ConvertWithX2t(paramsPath.c_str());
+ #else
+@@ -222,6 +225,12 @@
+ 		timer.Log("load the font index");
+ 		NSJSBase::CJSContext::AddEmbedCreator("CDrawingFileEmbed", CreateDrawingFileEmbed, true);
+ 		return true;
++	}
++
++	void Document::SetExternalConverter(int (*converter)(const wchar_t*))
++	{
++		g_externalConverter = converter;
++		CDocBuilder::SetX2tConverter(converter);
+ 	}
+ 
+ 	NSFonts::IApplicationFonts* Document::GetFonts()

@@ -1,0 +1,574 @@
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -789,6 +789,24 @@
+ 	// Asc.c_oAscChartTypeSettings
+ 	engine["insertChart"] = function (type) { options.insert(type); };
+ 
++	function chartTypeByName(name) {
++		var names = {barNormal: ["barNormal"], hBarNormal: ["hBarNormal"],
++			lineNormal: ["lineNormal"], pie: ["pie"], scatter: ["scatter", "scatterMarker"]};
++		var key = (names[name] || []).filter(function (candidate) {
++			return typeof Asc.c_oAscChartTypeSettings[candidate] === "number";
++		})[0];
++		if (!key)
++			throw new Error("This chart type is unavailable.");
++		return Asc.c_oAscChartTypeSettings[key];
++	}
++	engine["insertChartByName"] = function (name) { engine["insertChart"](chartTypeByName(name)); };
++	engine["changeChartByName"] = function (name) { engine["setChartType"](chartTypeByName(name)); };
++	engine["setChartRangeChecked"] = function (range) {
++		var error = engine["setChartRange"](range);
++		if (error !== 0)
++			throw new Error("The chart cannot use this range. Check the sheet name and cell addresses.");
++	};
++
+ 	// SmartArt of the type (Asc.c_oAscSmartArtTypes) from its definition file [name].bin. sdkjs
+ 	// loads these over the web; here they are read from the engine's sdkjs files first.
+ 	// It is added in a promise: read the state with the next command.
+@@ -2309,6 +2327,20 @@
+ 			api.asc_PasteData(clipboardFormat.Text, text);
+ 	};
+ 
++	// Paste through the word editor so paragraphs, Unicode and a single undo
++	// step follow the same rules as a plain-text paste in Euro-Office.
++	engine["pasteDocumentText"] = function (text) {
++		engine["finishComposingText"]();
++		leaveDrawingForText();
++		var pasted = false;
++		api.asc_PasteData(clipboardFormat.Text, text, null, null, false, function (success) {
++			pasted = success === true;
++		});
++		// The pinned SDK's native plaintext path completes synchronously.
++		if (!pasted)
++			throw new Error("Could not paste text at this position.");
++	};
++
+ 	engine["selectAll"] = function () {
+ 		engine["finishComposingText"]();
+ 		logicDocument.SelectAll();
+@@ -2365,6 +2397,7 @@
+ 			result["Strikeout"] = !!textPr.Strikeout;
+ 			result["Caps"] = !!textPr.Caps;
+ 			result["SmallCaps"] = !!textPr.SmallCaps;
++			result["LetterSpacing"] = textPr.Spacing || 0;
+ 			result["VertAlign"] = textPr.VertAlign || 0;
+ 			var color = textPr.Color;
+ 			if (textPr.Unifill && textPr.Unifill.fill && textPr.Unifill.fill.color) {
+@@ -2399,6 +2432,8 @@
+ 				result["KeepNext"] = !!paraPr.KeepNext;
+ 				result["SuppressLineNumbers"] = !!paraPr.SuppressLineNumbers;
+ 				result["FirstLine"] = paraPr.Ind && paraPr.Ind.FirstLine ? paraPr.Ind.FirstLine : 0;
++				result["IndentLeft"] = paraPr.Ind && paraPr.Ind.Left ? paraPr.Ind.Left : 0;
++				result["IndentRight"] = paraPr.Ind && paraPr.Ind.Right ? paraPr.Ind.Right : 0;
+ 				// The background color, "" for none
+ 				var shd = paraPr.Shd;
+ 				var shdColor = shd && !shd.IsNil() ? shd.GetSimpleColor(logicDocument.GetTheme(), logicDocument.Get_ColorMap ? logicDocument.Get_ColorMap() : null) : null;
+@@ -2415,6 +2450,13 @@
+ 	engine["setFontName"] = function (name) { api.put_TextPrFontName(name); };
+ 	engine["setFontSize"] = function (size) { api.put_TextPrFontSize(size); };
+ 	engine["setStrikeout"] = function (value) { api.put_TextPrStrikeout(value); };
++	engine["setLetterSpacing"] = function (mm) { api.put_TextPrSpacing(mm); };
++	engine["changeLetterCase"] = function (name) {
++		var types = Asc.c_oAscChangeTextCaseType;
++		var modes = {upper: types.UpperCase, lower: types.LowerCase, sentence: types.SentenceCase,
++			title: types.CapitalizeWords, toggle: types.ToggleCase};
++		api.asc_ChangeTextCase(modes[name]);
++	};
+ 	// Text documents: all caps or small caps
+ 	// Presentations have them in the paragraph settings only, as web-apps' advanced settings set
+ 	// them (the paragraph's own settings left as they are); one turns the other off
+@@ -2459,6 +2501,25 @@
+ 		api.SetMarkerFormat(false);
+ 	};
+ 	engine["clearFormatting"] = function () { api.ClearFormating(); };
++
++	// The same clipboard and undo transaction as Word's format-copy shortcuts.
++	engine["copyFormatting"] = function () {
++		logicDocument.Document_Format_Copy();
++		if (!api.getFormatPainterData())
++			throw new Error("Select formatted text to copy.");
++	};
++	engine["pasteFormatting"] = function () {
++		if (!api.getFormatPainterData())
++			throw new Error("Copy formatting before applying it.");
++		if (logicDocument.IsSelectionLocked(AscCommon.changestype_Paragraph_Content))
++			throw new Error("This part of the document cannot be edited.");
++		logicDocument.StartAction(AscDFH.historydescription_Document_FormatPasteHotKey);
++		try {
++			logicDocument.Document_Format_Paste();
++		} finally {
++			logicDocument.FinalizeAction();
++		}
++	};
+ 
+ 	// Lists: type 0 bullets, 1 numbers; subtype: bullets 1 dot, 2 circle, 3 square, ...; numbers
+ 	// 1 "1.", 2 "1)", 3 "I.", 4 "A.", 5 "a)", 6 "a.", 7 "i."; -1 removes the list. Text documents
+@@ -2533,7 +2594,13 @@
+ 		};
+ 	}
+ 	// Documents: numbering the current list from 1 again, or on from the list before it
+-	engine["restartNumbering"] = function () { api.asc_RestartNumbering(1); };
++	engine["restartNumbering"] = function (start) { api.asc_RestartNumbering(start === undefined ? 1 : start); };
++	engine["setBulletMarker"] = function (marker) {
++		var preset = JSON.parse(DOCUMENT_LIST_PRESETS.bullets[0]);
++		preset.Lvl[0].lvlText = marker;
++		delete preset.Lvl[0].rPr;
++		api.put_ListTypeCustom(preset);
++	};
+ 	engine["continueNumbering"] = function () { api.asc_ContinueNumbering(); };
+ 	engine["indent"] = function (increase) {
+ 		if (increase)
+@@ -2580,6 +2647,8 @@
+ 		properties.get_Ind().put_FirstLine(mm);
+ 		api.paraApply(properties);
+ 	};
++	engine["setLeftIndent"] = function (mm) { api.put_PrIndent(mm); };
++	engine["setRightIndent"] = function (mm) { api.put_PrIndentRight(mm); };
+ 	// The paragraphs' direction: right to left (true) or left to right
+ 	engine["setRtl"] = function (rtl) { api.asc_setRtlTextDirection(rtl); };
+ 
+@@ -2711,6 +2780,28 @@
+ 		}
+ 		return null;
+ 	}
++	engine["setWordLink"] = function (address, label) {
++		var existing = linkAtCursor() && selectedElement(Asc.c_oAscTypeSelectElement.Hyperlink);
++		var properties = new Asc.CHyperlinkProperty();
++		if (address.charAt(0) === "#")
++			properties.put_Bookmark(address.slice(1));
++		else
++			properties.put_Value(address);
++		if (label || (!existing && !logicDocument.IsSelectionUse()))
++			properties.put_Text(label || address);
++		if (existing) {
++			properties.put_InternalHyperlink(existing.get_InternalHyperlink());
++			api.change_Hyperlink(properties);
++		} else {
++			api.add_Hyperlink(properties);
++		}
++	};
++	engine["removeWordLink"] = function () {
++		var existing = linkAtCursor() && selectedElement(Asc.c_oAscTypeSelectElement.Hyperlink);
++		if (existing)
++			api.remove_Hyperlink(existing);
++	};
++
+ 	// Links within the document (bookmarks, slides) are followed here; web addresses come
+ 	// back in the state as openUrl
+ 	api.asc_registerCallback("asc_onHyperlinkClick", function (url) {
+@@ -2791,6 +2882,10 @@
+ 			api.put_AddColumnBreak();
+ 		} else if (kind === "sectionNextPage") {
+ 			api.add_SectionBreak(0);
++		} else if (kind === "sectionOdd") {
++			api.add_SectionBreak(Asc.c_oAscSectionBreakType.OddPage);
++		} else if (kind === "sectionEven") {
++			api.add_SectionBreak(Asc.c_oAscSectionBreakType.EvenPage);
+ 		} else if (kind === "sectionContinuous") {
+ 			api.add_SectionBreak(3);
+ 		} else if (kind === "line") {
+@@ -2828,6 +2923,24 @@
+ 		allPagesChanged();
+ 	};
+ 
++	engine["insertPageCount"] = function () { api.asc_AddPageCount(); };
++	engine["setHeaderFooterLayout"] = function (header, footer, start) {
++		var section = logicDocument.GetCurrentSectPr();
++		if (!section || logicDocument.IsSelectionLocked(AscCommon.changestype_Document_SectPr))
++			throw new Error("Cannot change this section's numbering or position.");
++		logicDocument.StartAction(AscDFH.historydescription_Document_SetSectionProps);
++		try {
++			section.SetPageMarginHeader(header);
++			section.SetPageMarginFooter(footer);
++			section.SetPageNumStart(start);
++			logicDocument.Recalculate();
++			logicDocument.UpdateInterface();
++		} finally {
++			logicDocument.FinalizeAction();
++		}
++		allPagesChanged();
++	};
++
+ 	// Page setup of the current section, in mm
+ 	engine["getPageSetup"] = function () {
+ 		var section = api.asc_GetSectionProps();
+@@ -2837,7 +2950,10 @@
+ 			"landscape": section.get_Orientation() === 1,
+ 			"left": section.get_LeftMargin(), "top": section.get_TopMargin(),
+ 			"right": section.get_RightMargin(), "bottom": section.get_BottomMargin(),
+-			"columns": columns ? columns.get_Num() : 1
++			"columns": columns ? columns.get_Num() : 1,
++			"columnGap": logicDocument.GetCurrentSectPr().GetColumnSpace(0),
++			"header": section.get_HeaderDistance(), "footer": section.get_FooterDistance(),
++			"pageStart": logicDocument.GetCurrentSectPr().GetPageNumStart()
+ 		});
+ 	};
+ 	// The size as portrait (width < height), in the current orientation
+@@ -2860,10 +2976,19 @@
+ 		}
+ 		api.asc_SetSectionProps(section);
+ 		if (setup["columns"] !== undefined) {
+-			var columns = api.asc_GetColumnsProps();
+-			columns.put_Num(setup["columns"]);
+-			columns.put_EqualWidth(true);
+-			api.asc_SetColumnsProps(columns);
++			var current = logicDocument.GetCurrentSectPr();
++			if (!logicDocument.IsSelectionLocked(AscCommon.changestype_Document_SectPr)) {
++				logicDocument.StartAction(AscDFH.historydescription_Document_SetColumnsProps);
++				try {
++					current.Set_Columns_EqualWidth(true);
++					current.Set_Columns_Num(setup["columns"]);
++					if (setup["columnGap"] !== undefined)
++						current.Set_Columns_Space(setup["columnGap"]);
++					logicDocument.Recalculate();
++				} finally {
++					logicDocument.FinalizeAction();
++				}
++			}
+ 		}
+ 		allPagesChanged();
+ 	};
+@@ -2936,6 +3061,12 @@
+ 		api.asc_ConvertFootnoteType(false, how !== "toFootnotes", how !== "toEndnotes");
+ 	};
+ 	engine["removeNotes"] = function (footnotes, endnotes) { api.asc_RemoveAllFootnotes(footnotes, endnotes); };
++	engine["gotoNote"] = function (endnote, forward) {
++		var found = endnote ? logicDocument.GotoEndnote(forward) : logicDocument.GotoFootnote(forward);
++		if (found === false)
++			throw new Error("No further note in this direction.");
++		allPagesChanged();
++	};
+ 	// From a note back to its reference in the text
+ 	engine["endNoteEditing"] = function () {
+ 		var endnote = api.asc_IsCursorInEndnote();
+@@ -3018,6 +3149,32 @@
+ 		else if (name === "rejectAll")
+ 			api.asc_RejectAllChanges();
+ 		allPagesChanged();
++	};
++	// Keep the exact SDK objects for selection, and reject a stale list after edits.
++	var listedRevisions = [];
++	engine["reviewChanges"] = function () {
++		logicDocument.ContinueTrackRevisions();
++		var authors = api.asc_GetTrackRevisionsReportByAuthors();
++		listedRevisions = [];
++		var rows = [];
++		Object.keys(authors).sort().forEach(function (author) {
++			authors[author].forEach(function (change) {
++				rows.push({index: listedRevisions.length, author: author, time: change.get_DateTime()});
++				listedRevisions.push(change);
++			});
++		});
++		return JSON.stringify(rows);
++	};
++	engine["gotoReviewChange"] = function (index) {
++		logicDocument.ContinueTrackRevisions();
++		var change = listedRevisions[index];
++		var groups = logicDocument.TrackRevisionsManager.Get_AllChanges();
++		if (!change || !Object.keys(groups).some(function (key) { return groups[key].indexOf(change) >= 0; }))
++			throw Error("This change was updated. Reopen the review list.");
++		logicDocument.private_SelectRevisionChange(change, true);
++		logicDocument.UpdateSelection(false);
++		logicDocument.UpdateInterface(true);
++		logicDocument.HideCurrentComment();
+ 	};
+ 	// Asc.c_oAscDisplayModeInReview: 0 markup, 1 final, 2 original
+ 	engine["setReviewMode"] = function (mode) {
+@@ -3308,6 +3465,21 @@
+ 		}
+ 	};
+ 
++	// Route the two points through the same tool that draws connectors in the editor.
++	engine["drawConnector"] = function (page, x1, y1, x2, y2) {
++		engine["finishComposingText"]();
++		api.StartAddShape("bentConnector3", true);
++		try {
++			engine["mouse"](0, page, x1, y1, 1, false, false);
++			engine["mouse"](1, page, x2, y2, 1, false, false);
++			engine["mouse"](2, page, x2, y2, 1, false, false);
++		} finally {
++			if (api.isStartAddShape)
++				api.StartAddShape("bentConnector3", false);
++		}
++		allPagesChanged();
++	};
++
+ 	// Fill of the selected shapes: a color (see ascColor), or "" for none
+ 	engine["setShapeFill"] = drawingCommand(function (hex) {
+ 		chartParts(editor.selectedDrawings());
+@@ -3431,6 +3603,9 @@
+ 		api.asc_changeComment(id, data);
+ 		allPagesChanged();
+ 	}
++	engine["editComment"] = function (id, text) {
++		changeComment(id, function (data) { data.asc_putText(text); });
++	};
+ 	engine["replyComment"] = function (id, text) {
+ 		changeComment(id, function (data) { data.asc_addReply(newCommentData(CommentData, commentUser, text)); });
+ 	};
+@@ -4364,6 +4539,11 @@
+ 	};
+ 	var lastError = null;
+ 
++	function sheetTabColour(index) {
++		var colour = api.asc_getWorksheetTabColor(index);
++		return colour && colour.getRgb ? ("000000" + (colour.getRgb() & 0xFFFFFF).toString(16)).slice(-6) : "";
++	}
++
+ 	function sheetState() {
+ 		var ws = view();
+ 		var selection = ws.model.selectionRange;
+@@ -4372,7 +4552,8 @@
+ 		var cell = ws.model.getRange3(active.row, active.col, active.row, active.col);
+ 		var sheets = [];
+ 		for (var i = 0; i < api.asc_getWorksheetsCount(); ++i)
+-			sheets.push({ "name": api.asc_getWorksheetName(i), "hidden": api.asc_isWorksheetHidden(i) });
++			sheets.push({ "name": api.asc_getWorksheetName(i), "hidden": api.asc_isWorksheetHidden(i),
++				"id": String(api.asc_getWorksheetId(i)), "tabColour": sheetTabColour(i) });
+ 		return {
+ 			"c1": range.c1, "r1": range.r1, "c2": range.c2, "r2": range.r2,
+ 			"col": active.col, "row": active.row,
+@@ -4493,7 +4674,8 @@
+ 		var result = [];
+ 		for (var i = 0; i < api.wb.model.getWorksheetCount(); i++) {
+ 			api.wb.model.getWorksheet(i).aComments.forEach(function (comment) {
+-				var place = { "sheet": i, "col": comment.asc_getCol(), "row": comment.asc_getRow() };
++				var place = { "sheet": i, "sheetName": api.asc_getWorksheetName(i),
++                    "col": comment.asc_getCol(), "row": comment.asc_getRow() };
+ 				var json = commentJson(comment.asc_getId(), comment, place);
+ 				json["quote"] = new Asc.Range(place["col"], place["row"], place["col"], place["row"]).getName();
+ 				result.push(json);
+@@ -4523,6 +4705,9 @@
+ 		change(data);
+ 		view().cellCommentator.changeComment(id, data, false, false, noLock());
+ 	}
++	engine["editComment"] = edit(function (id, text) {
++		changeComment(id, function (data) { data.asc_putText(text); });
++	});
+ 	engine["replyComment"] = edit(function (id, text) {
+ 		changeComment(id, function (data) { data.asc_addReply(newCommentData(Asc.asc_CCommentData, commentUser, text)); });
+ 	});
+@@ -4677,8 +4862,9 @@
+ 		var range = new Asc.Range(Math.min(c1, c2), Math.min(r1, r2), Math.max(c1, c2), Math.max(r1, r2));
+ 		view().setSelection(range);
+ 		var selection = view().model.selectionRange;
+-		selection.activeCell.col = c1;
+-		selection.activeCell.row = r1;
++		var merged = view().model.getMergedByCell(r1, c1);
++		selection.activeCell.col = merged ? merged.c1 : c1;
++		selection.activeCell.row = merged ? merged.r1 : r1;
+ 	};
+ 
+ 	// The active cell's new content (text, number or formula), as typed into a cell
+@@ -4689,7 +4875,29 @@
+ 		var fragment = new AscCommonExcel.Fragment();
+ 		fragment.setFragmentText(text);
+ 		fragment.format = range.getFont().clone();
+-		ws._saveCellValueAfterEdit(range, [fragment], undefined, false, false);
++		if (text.charAt(0) === "=") {
++			var excel = AscCommonExcel;
++			if (!text.substring(1).trim())
++				throw new Error("Add a cell reference or function after the equals sign.");
++			var result = new excel.ParseResult();
++			var formula = new excel.parserFormula(text.substring(1), new excel.CCellWithFormula(ws.model, active.row, active.col), ws.model);
++			if (!formula.parse(excel.oFormulaLocaleInfo.Parse, excel.oFormulaLocaleInfo.DigitSep, result)) {
++				var ids = Asc.c_oAscError.ID;
++				var hints = {};
++				["FrmlParenthesesCorrectCount", "FrmlWrongFunctionName", "FrmlWrongCountArgument", "FrmlWrongOperator", "FrmlWrongRange"]
++					.forEach(function (name, index) {
++						if (ids[name] !== undefined)
++							hints[ids[name]] = ["Check the opening and closing parentheses.",
++								"Check the function or named range. Open the function picker for supported names.",
++								"Check how many arguments the function needs.",
++								"Check the operator and its operands.", "Check the cell and worksheet references."][index];
++					});
++				throw new Error(hints[result.error] || "Check the formula and its argument separators.");
++			}
++		}
++		lastWarning = null;
++		if (ws._saveCellValueAfterEdit(range, [fragment], undefined, false, false) === false || lastWarning !== null)
++			throw new Error("The worksheet refused this entry. Check the cell protection and formula range.");
+ 	});
+ 
+ 	engine["clearCells"] = edit(function () {
+@@ -4729,6 +4937,33 @@
+ 			api.asc_PasteData(clipboardFormat.Internal, internal);
+ 		else
+ 			api.asc_PasteData(clipboardFormat.Text, text);
++	});
++
++	engine["pasteWorksheet"] = edit(function (mode, text, internal) {
++		lastWarning = null;
++		var choices = {values:"pasteOnlyValues", formulas:"pasteOnlyFormula",
++			formats:"pasteOnlyFormating", transpose:"transpose"};
++		if (!internal && (mode === "formulas" || mode === "formats"))
++			throw new Error("Copy a worksheet range in this document before using this paste option.");
++		var helper = AscCommon.g_specialPasteHelper;
++		var special = internal && choices[mode];
++		if (special) {
++			helper.specialPasteProps = new Asc.SpecialPasteProps();
++			helper.specialPasteProps.asc_setProps(Asc.c_oSpecialPasteProps[special]);
++			helper.Special_Paste_Start();
++		}
++		try {
++			api.asc_PasteData(internal ? clipboardFormat.Internal : clipboardFormat.Text,
++				internal || text, null, text, true, function (success) {
++					if (special && helper.specialPasteStart)
++						helper.Special_Paste_End();
++					if (success === false) lastWarning = "paste";
++				});
++			runTimers(100);
++		} catch (error) {
++			if (special) helper.Special_Paste_End();
++			throw error;
++		}
+ 	});
+ 
+ 	// ---------------------------------------------------------------------------------
+@@ -4810,9 +5045,9 @@
+ 	}
+ 
+ 	// Touch on drawings: as the mouse in sdkjs (select, move, resize, rotate). type: 0 down, 1 move, 2 up
+-	engine["mouseDrawing"] = function (type, x, y, clickCount, addToSelection) {
++	engine["mouseDrawing"] = function (type, x, y, clickCount, addToSelection, keepRatio) {
+ 		var controller = drawingController();
+-		var e = mouseEvent(type, clickCount, addToSelection);
++		var e = mouseEvent(type, clickCount, addToSelection, keepRatio);
+ 		if (type === 0)
+ 			controller.onMouseDown(e, x, y);
+ 		else if (type === 1)
+@@ -4844,6 +5079,18 @@
+ 		view().setSelectionShape(drawingController().getSelectedArray().length > 0);
+ 	});
+ 
++	engine["drawConnector"] = edit(function (page, x1, y1, x2, y2) {
++		if (api.asc_startAddShape("bentConnector3") === false)
++			throw Error("This worksheet protects its objects.");
++		try {
++			engine["mouseDrawing"](0, x1, y1, 1, false);
++			engine["mouseDrawing"](1, x2, y2, 1, false);
++			engine["mouseDrawing"](2, x2, y2, 1, false);
++		} finally {
++			if (api.isStartAddShape)
++				api.asc_endAddShape();
++		}
++	});
+ 	engine["insertShape"] = edit(function (preset) {
+ 		engine["finishComposingText"]();
+ 		api.asc_addShapeOnSheet(preset);
+@@ -5023,6 +5270,12 @@
+ 	engine["setMerge"] = edit(function (value) {
+ 		api.asc_mergeCells(value ? Asc.c_oAscMergeOptions.Merge : Asc.c_oAscMergeOptions.None);
+ 	});
++	engine["mergeCheck"] = function () {
++		var selection = view().model.selectionRange;
++		var range = selection.getLast();
++		var valid = selection.ranges.length === 1 && (range.c1 !== range.c2 || range.r1 !== range.r2);
++		return JSON.stringify({valid: valid, losesData: valid && !!api.asc_mergeCellsDataLost(Asc.c_oAscMergeOptions.Merge)});
++	};
+ 	// Asc.c_oAscVAlign: 0 bottom, 1 center, 4 top
+ 	engine["setVerticalAlign"] = edit(function (value) { api.asc_setCellVertAlign(value); });
+ 
+@@ -5038,6 +5291,32 @@
+ 		engine["selectCells"](c1, 0, c1, 0);
+ 		view().setSelection(new Asc.Range(Math.min(c1, c2), 0, Math.max(c1, c2), AscCommon.gc_nMaxRow0), true);
+ 	};
++	engine["selectSheet"] = function () {
++		view().setSelection(new Asc.Range(0, 0, AscCommon.gc_nMaxCol0, AscCommon.gc_nMaxRow0), true);
++	};
++	engine["autoFitRows"] = edit(function () { api.asc_autoFitRowHeight(); });
++	engine["resizeAxis"] = edit(function (columns, index, mm) {
++		var selection = view().model.selectionRange;
++		var previous = selection.getLast().clone();
++		var cell = selection.activeCell.clone();
++		try {
++			engine[columns ? "selectColumns" : "selectRows"](index, index);
++			engine[columns ? "setColumnWidth" : "setRowHeight"](mm);
++		} finally {
++			view().setSelection(previous, true);
++			view().model.selectionRange.activeCell.col = cell.col;
++			view().model.selectionRange.activeCell.row = cell.row;
++		}
++	});
++	engine["insertSheetSide"] = edit(function (columns, after) {
++		var range = view().model.selectionRange.getLast();
++		var index = columns ? (after ? range.c2 + 1 : range.c1) : (after ? range.r2 + 1 : range.r1);
++		if (index > (columns ? AscCommon.gc_nMaxCol0 : AscCommon.gc_nMaxRow0))
++			throw new Error("There is no space beyond the sheet boundary.");
++		engine[columns ? "selectColumns" : "selectRows"](index, index);
++		api.asc_insertCells(columns ? 3 : 4);
++	});
++
+ 	// Asc.c_oAscInsertOptions: 1 shift right, 2 shift down, 3 columns, 4 rows
+ 	engine["insertCells"] = edit(function (option) { api.asc_insertCells(option); });
+ 	// Asc.c_oAscDeleteOptions: 1 shift left, 2 shift up, 3 columns, 4 rows
+@@ -5056,6 +5335,25 @@
+ 	engine["setRowHeight"] = edit(function (mm) { api.asc_setRowHeight(Math.max(1, Math.min(409.5, mm * 72 / 25.4))); });
+ 	// Frozen panes at the cell (col, row): rows above and columns left of it stay; 0, 0 unfreezes
+ 	engine["freezePanes"] = edit(function (col, row) { view().freezePane(null, col, row); });
++	engine["fillByDrag"] = edit(function (column, row) {
++		var ws = view(), range = ws.model.selectionRange.getLast();
++		var dc = column - Math.max(range.c1, Math.min(range.c2, column));
++		var dr = row - Math.max(range.r1, Math.min(range.r2, row));
++		if (!dc && !dr) return;
++		var vertical = Math.abs(dr) >= Math.abs(dc);
++		var backwards = vertical ? dr < 0 : dc < 0;
++		ws.activeFillHandle = range.clone();
++		ws.fillHandleDirection = vertical ? 1 : 0;
++		ws.fillHandleArea = backwards ? 1 : 3;
++		if (vertical) {
++			ws.activeFillHandle.r1 = backwards ? range.r2 : range.r1;
++			ws.activeFillHandle.r2 = row;
++		} else {
++			ws.activeFillHandle.c1 = backwards ? range.c2 : range.c1;
++			ws.activeFillHandle.c2 = column;
++		}
++		ws.applyFillHandle(null, null, null, true);
++	});
+ 	// Fills the selection from its filled part, as dragging the fill handle does
+ 	engine["fillSelection"] = edit(function () { api.asc_fillHandleDone(view().model.selectionRange.getLast().clone()); });
+ 
+@@ -5066,6 +5364,43 @@
+ 	engine["moveSheet"] = edit(function (index) { api.asc_moveWorksheet(index, [api.asc_getActiveWorksheetIndex()]); });
+ 	engine["hideSheet"] = edit(function () { api.asc_hideWorksheet([api.asc_getActiveWorksheetIndex()]); });
+ 	engine["showSheet"] = edit(function (index) { api.asc_showWorksheet(index); });
++	engine["duplicateSheet"] = edit(function (name) {
++		var index = api.asc_getActiveWorksheetIndex();
++		if (api.asc_copyWorksheet(index + 1, [name], [index]) === false)
++			throw new Error("Could not duplicate this sheet.");
++	});
++	engine["setSheetTabColour"] = edit(function (hex) { api.asc_setWorksheetTabColor(cellColor(hex)); });
++
++	engine["getFormulaCatalogue"] = function () {
++		var known = JSON.parse(engine["getFunctions"]()), result = [], seen = {};
++		var signatures = {
++			SUM:"number, [number…]", AVERAGE:"number, [number…]", COUNT:"value, [value…]",
++			COUNTA:"value, [value…]", IF:"condition, value if true, [value if false]",
++			SUMIF:"range, criterion, [sum range]", COUNTIF:"range, criterion",
++			SUMIFS:"sum range, criteria range, criterion, […]", COUNTIFS:"criteria range, criterion, […]",
++			VLOOKUP:"value, table, column, [approximate match]",
++			XLOOKUP:"value, lookup range, return range, [if missing], [match mode], [search mode]",
++			INDEX:"range, row, [column]", MATCH:"value, range, [match type]",
++			ROUND:"number, digits", LEFT:"text, [characters]", RIGHT:"text, [characters]",
++			MID:"text, start, characters", DATE:"year, month, day", TODAY:"no arguments",
++			IFERROR:"value, value if error", AND:"condition, [condition…]", OR:"condition, [condition…]"
++		};
++		var groups = AscCommonExcel.cFormulaFunctionGroup || {};
++		Object.keys(groups).forEach(function (group) {
++			groups[group].forEach(function (type) {
++				var formula = new type();
++				var name = formula.name;
++				if (!name || known.indexOf(name) < 0 || seen[name]) return;
++				seen[name] = true;
++				result.push({ name:name, group:group.replace(/([a-z])([A-Z])/g, "$1 $2"),
++					signature:signatures[name] || "", min:formula.argumentsMin, max:formula.argumentsMax });
++			});
++		});
++		known.forEach(function (name) {
++			if (!seen[name]) result.push({name:name, group:"Other", signature:signatures[name] || ""});
++		});
++		return JSON.stringify(result.sort(function (a, b) { return a.name.localeCompare(b.name); }));
++	};
+ 
+ 	// Function names for formula autocomplete, sorted
+ 	engine["getFunctions"] = function () {
