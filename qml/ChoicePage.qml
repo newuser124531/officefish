@@ -13,9 +13,17 @@ Page {
 
     function filtered(query) {
         var term = query.trim().toLowerCase()
-        return choices.filter(function(item) {
-            return !term || String(item.label || item).toLowerCase().indexOf(term) !== -1
+        var matches = [], group = ""
+        choices.forEach(function(item) {
+            if (term && String(item.label || item).toLowerCase().indexOf(term) < 0)
+                return
+            if (item.group && item.group !== group) {
+                group = item.group
+                matches.push({section:group})
+            }
+            matches.push(item)
         })
+        return matches
     }
 
     SilicaListView {
@@ -36,17 +44,28 @@ Page {
                 onTextChanged: picker.query = text
             }
         }
-        delegate: ToolRow {
+        delegate: Loader {
             width: ListView.view.width
-            readonly property var choice: modelData.value === undefined ? modelData : modelData.value
-            title: String(modelData.label || modelData)
-            selected: choice === picker.currentValue
-            detail: selected ? "Current" : (modelData.detail || "")
-            enabled: !office.busy
-            onClicked: {
-                Qt.inputMethod.hide()
-                pageStack.pop()
-                picker.choose(choice)
+            property var option: modelData
+            sourceComponent: option.section ? section : row
+            Component {
+                id: section
+                SectionTitle { text: option.section }
+            }
+            Component {
+                id: row
+                ToolRow {
+                    readonly property var choice: option.value === undefined ? option : option.value
+                    title: String(option.label || option)
+                    selected: choice === picker.currentValue
+                    detail: selected ? "Current" : (option.detail || "")
+                    enabled: !office.busy
+                    onClicked: {
+                        Qt.inputMethod.hide()
+                        pageStack.pop()
+                        picker.choose(choice)
+                    }
+                }
             }
         }
         VerticalScrollDecorator {}

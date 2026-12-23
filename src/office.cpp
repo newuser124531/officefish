@@ -554,7 +554,7 @@ QVariantList Office::exportFormats() const
     const auto id = document_.value("formatId").toString();
     const QList<QPair<QString, QString>> options = {
         {"pdf", "PDF"}, {"handout", "Handout (four slides per PDF page)"}, {"png", "Current page or slide as PNG"},
-        {"docx", "Word document (DOCX)"},
+        {"docx", "Word document (DOCX)"}, {"rtf", "Rich text (RTF)"},
         {"odt", "OpenDocument text (ODT)"}, {"xlsx", "Excel workbook (XLSX)"},
         {"ods", "OpenDocument spreadsheet (ODS)"}, {"csv", "Table as CSV"},
         {"tsv", "Table as TSV"}, {"txt", document_.value("kind").toString() == "slide" ? "Speaker notes (TXT)" : "UTF-8 text"},
@@ -562,7 +562,9 @@ QVariantList Office::exportFormats() const
     };
     for (const auto &option : options)
         if (exportAllowed(id, option.first)
-                && (option.first == "pdf" || id != "pdf" || !document_.value("protectedFile").toBool()))
+                && (!document_.value("protectedFile").toBool()
+                    || (id != "pdf" && option.first != "rtf" && option.first != "txt")
+                    || option.first == "pdf"))
             result.append(QVariantMap{{"id", option.first}, {"label", option.second},
                 {"suffix", option.first == "handout" ? QStringLiteral("pdf") : option.first}});
     return result;

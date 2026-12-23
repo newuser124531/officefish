@@ -1,0 +1,33 @@
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -1486,6 +1486,8 @@
+ 			changePages(function () { api.asc_RemovePage([page]); });
+ 	};
+ 	engine["rotatePage"] = function (page, angle) {
++		if (!api.asc_CanRotatePages([page]))
++			throw new Error("The PDF editor could not rotate this page.");
+ 		finishComposing();
+ 		// It keeps the thumbnails' selection, which the engine has none of
+ 		viewer.Thumbnails = {};
+@@ -1494,6 +1496,21 @@
+ 		} finally {
+ 			viewer.Thumbnails = null;
+ 		}
++	};
++
++	engine["moveOfficeFishPdfPage"] = function (page, target) {
++		if (!api.asc_CanRemovePages([page]))
++			throw new Error("The PDF editor could not move this page.");
++		finishComposing();
++		var moved = false;
++		doc.DoAction(function () {
++			doc.MovePages([page], target);
++			moved = true;
++		}, AscDFH.historydescription_Pdf_MovePage, api, [page, target]);
++		if (!moved)
++			throw new Error("The PDF editor could not move this page.");
++		layout();
++		allPagesChanged();
+ 	};
+ 
+ 	// A shape (preset name like "rect", "ellipse", "rightArrow", "line") in the middle of the

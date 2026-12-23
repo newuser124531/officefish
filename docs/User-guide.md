@@ -18,9 +18,16 @@ tools. The images show earlier versions of the interface.
 ## Edit documents, workbooks and slides
 
 Tap **Edit** to type at the cursor or in a cell. Touch and hold to select
-text, then drag the selection handles. Use **Format** to style a selection
-and **Tools** to insert or manage content. Swipe down from a panel heading
-to close it. **Done** returns to reading.
+text, then drag the selection handles. In Word documents, open **Ribbon**
+under the document. **Home** has styling, alignment, lists and paragraph
+controls. **Insert** adds objects, tables, sections and page numbers.
+**Layout** has paper, margins, columns and watermarks. **References** has
+notes and the table of contents. Choose **Shapes and charts** under **Insert** for SmartArt and grouped
+chart types. **View** has search, outline, statistics and export. **Review** has comments and tracked changes. Extra tabs follow
+selection in a table, picture or header/footer.
+
+Use **Format** and **Tools** in workbooks and presentations. Swipe down
+from a panel heading to close it. **Done** returns to reading.
 
 In a formula, tap another cell to insert its address. Touch and hold, then
 drag to reference a range. Switch worksheet tabs to insert a reference from
@@ -33,11 +40,24 @@ show or hide the controls. Choose **Export → Handout** for four slides per PDF
 
 ## Read and annotate PDFs
 
-Use the outline, thumbnails or **Find** to navigate. In an editable PDF,
-choose **Place note** or **Note on selection**. Tap a note or use **PDF
-notes** to edit it. Use the PDF tools to fill supported fields, highlight
-text, draw ink or place a drawn signature. Password-protected PDFs open
-for reading and can be saved as complete copies.
+Use the outline, thumbnails or **Find** to navigate. Double-tap to zoom
+and tap **Edit** to open the editor at the current page.
+
+- Choose **Text** and tap the page to place a text box. Tap inside it to
+  type and choose **Format** for font and colour.
+- Choose **Sign**, draw your signature and tap the page to place it.
+  Use **Pen** or **Eraser** for freehand ink. Select text to highlight,
+  underline or strike it out. **Mark text** opens the colour choices.
+- **Forms** shows fields and jumps to an empty requirement. Empty required
+  fields are outlined. You can save an incomplete form and see the count
+  in the save notice.
+- **Pages** inserts blanks, rotates, moves or deletes pages. **Objects**
+  inserts a local picture, camera image or shape. Use **Edit PDF page**
+  in **Document options** to convert an eligible page's existing content
+  into editable objects.
+- **Notes** and **Place note** manage annotations. Tap a note to edit it.
+  Save and reopen to confirm edits and placement. Password-protected PDFs
+  open for reading and can be saved as complete copies.
 
 ## Edit Markdown, text and code
 

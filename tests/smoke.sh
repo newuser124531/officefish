@@ -120,6 +120,9 @@ check() {
 }
 
 check source.docx word.js saved.docx
+check source.docx word.js saved.rtf
+check source.docx word.js exported-word.txt
+grep -Fq 'OfficeFish round trip' exported-word.txt
 cat "$test_sources/../src/word-tools.js" > watermark.js
 printf '%s\n' 'eoEngine.setWordWatermark("OfficeFish draft");' >> watermark.js
 check source.docx watermark.js watermarked.docx
@@ -214,6 +217,10 @@ grep -Fq 'OfficeFish cells merged' merge-controls.log
 unzip -p merged.xlsx xl/worksheets/sheet1.xml > merged-sheet.xml
 grep -Fq 'ref="A1:B1"' merged-sheet.xml
 check source.docx word.js source.pdf
+check source.pdf "$test_sources/pdf-page-layout.js" organised.pdf | tee organised.log
+grep -Fq 'PDF page layout edited' organised.log
+check organised.pdf "$test_sources/pdf-page-layout-reopen.js" organised-copy.pdf | tee organised-reopen.log
+grep -Fq 'PDF page layout reopened' organised-reopen.log
 check source.pdf pdf.js saved.pdf | tee pdf.log
 grep -Fq 'OfficeFish PDF note' pdf.log
 check saved.pdf pdf-note-edit.js note-edited.pdf | tee pdf-note-edit.log

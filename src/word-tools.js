@@ -57,6 +57,17 @@
         api.asc_SetWatermarkProps(properties);
     };
 
+    editor.setPictureWrap = function (mode) {
+        var image = api.getSelectedElements().some(function (entry) {
+            return entry.get_ObjectType() === Asc.c_oAscTypeSelectElement.Image;
+        });
+        if (!image)
+            throw new Error("Select a picture first.");
+        var properties = new Asc.asc_CImgProperty();
+        properties.put_WrappingStyle(mode);
+        api.ImgApply(properties);
+    };
+
     editor.restorePictureSize = function () {
         var selected = api.getSelectedElements() || [];
         var image = selected.some(function (entry) {
@@ -78,5 +89,21 @@
         result.put_Width(width * factor);
         result.put_Height(height * factor);
         api.ImgApply(result);
+    };
+    editor["insertWordSmartArt"] = function (type, name) {
+        var types = Asc.c_oAscSmartArtTypes;
+        if (!types || typeof types[type] !== "number" || !/^[A-Za-z0-9_-]+$/.test(name))
+            throw new Error("This SmartArt layout is unavailable.");
+        editor.insertSmartArt(types[type], name);
+    };
+
+    editor["applyWordChart"] = function (type, change) {
+        var types = Asc.c_oAscChartTypeSettings;
+        if (!types || typeof types[type] !== "number" || type === "unknown" || type === "comboCustom")
+            throw new Error("This chart type is unavailable.");
+        if (change)
+            editor.setChartType(types[type]);
+        else
+            editor.insertChart(types[type]);
     };
 })(eoEngine, Asc.editor);

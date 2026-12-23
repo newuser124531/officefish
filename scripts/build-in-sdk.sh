@@ -168,6 +168,7 @@ cp "$deployment/common/Native/"*.js "$installed_runtime/sdkjs/common/Native/"
 cp "$deployment/common/libfont/engine/fonts_native.js" "$installed_runtime/sdkjs/common/libfont/engine/"
 cp "$deployment/pdf/src/engine/drawingfile_native.js" "$installed_runtime/sdkjs/pdf/src/engine/"
 cp -a "$cache/sdkjs/common/SmartArts/SmartArtDrawing" "$cache/sdkjs/common/SmartArts/SmartArtData" "$installed_runtime/sdkjs/common/SmartArts/"
+"$node_dir/bin/node" "$project/scripts/stage-smartart.cjs" "$cache/sdkjs/common/SmartArts" "$installed_runtime/smartart-layouts.json"
 cp "$cache/sdkjs/common/Charts/ChartStyles.js" "$installed_runtime/sdkjs/common/Charts/"
 cp "$cache/sdkjs/3DPARTY.md" "$installed_runtime/sdkjs/"
 # The upstream archive keeps the font generator in tools/ and its shared libraries in bin/.
@@ -211,7 +212,7 @@ mkdir -p "$engine_source"
 tar -C "$cache/editors-engine" --exclude=.git -cf - . | tar -C "$engine_source" -xf -
 git -C "$engine_source" apply "$project/packaging/patches/protected-documents.patch" \
     "$project/packaging/patches/editor-controls.patch" "$project/packaging/patches/pdf-controls.patch"
-git -C "$engine_source" apply "$project/packaging/patches/converter-process.patch"
+git -C "$engine_source" apply "$project/packaging/patches/converter-process.patch" "$project/packaging/patches/pdf-page-layout.patch"
 cp "$project/packaging/harbour-officefish.spec" "$rpm_top/SPECS/"
 # Use the same source layout for a release ZIP or a Git checkout.
 tar -czf "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" -C "$project" \

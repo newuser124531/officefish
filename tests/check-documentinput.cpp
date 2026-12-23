@@ -32,4 +32,25 @@ int main(int argc, char **argv)
     }
     if (!input.preedit().isEmpty() || typed != QString::fromUtf8("aBü"))
         qFatal("Document input changed the committed case or composition.");
+
+    const QVariantMap context = {{"id", "p1"}, {"origin", 10}, {"start", 13}, {"end", 13}, {"text", "teh"}};
+    input.setTextContext(context);
+    if (input.inputMethodQuery(Qt::ImSurroundingText).toString() != "teh"
+            || input.inputMethodQuery(Qt::ImCursorPosition).toInt() != 3)
+        qFatal("The input method received incorrect surrounding text or offsets.");
+    int correctionCount = 0;
+    QObject::connect(&input, &DocumentInput::replacementRequested, &input,
+                     [&](const QVariantMap &expected, int start, int end, const QString &text) {
+        if (expected != context || start != 10 || end != 13 || text != "the")
+            qFatal("The correction did not retain its paragraph and original UTF-16 range.");
+        ++correctionCount;
+    });
+    QInputMethodEvent correction;
+    correction.setCommitString("the", -3, 3);
+    input.inputMethodEvent(&correction);
+    QInputMethodEvent outside;
+    outside.setCommitString("wrong paragraph", -4, 4);
+    input.inputMethodEvent(&outside);
+    if (correctionCount != 1 || typed != QString::fromUtf8("aBü"))
+        qFatal("A correction must be sent once, as an atomic replacement inside the context.");
 }

@@ -68,16 +68,33 @@ Page {
             }
             Row {
                 width: parent.width
-                CompactButton { width: parent.width / 2; text: "A4"; onClicked: page.choosePaper(210, 297) }
-                CompactButton { width: parent.width / 2; text: "Letter"; onClicked: page.choosePaper(215.9, 279.4) }
+                Repeater {
+                    model: [["A3", 297, 420], ["A4", 210, 297], ["A5", 148, 210],
+                            ["B5", 176, 250], ["Letter", 215.9, 279.4], ["Legal", 215.9, 355.6]]
+                    delegate: CompactButton {
+                        width: parent.width / 6
+                        text: modelData[0]
+                        onClicked: page.choosePaper(modelData[1], modelData[2])
+                    }
+                }
             }
             TextField { id: paperWidth; width: parent.width; label: "Short edge (mm)"; inputMethodHints: Qt.ImhFormattedNumbersOnly }
             TextField { id: paperHeight; width: parent.width; label: "Long edge (mm)"; inputMethodHints: Qt.ImhFormattedNumbersOnly }
             SectionTitle { text: "Margins" }
             Row {
                 width: parent.width
-                CompactButton { width: parent.width / 2; text: "25.4 mm"; onClicked: marginLeft.text = marginRight.text = marginTop.text = marginBottom.text = "25.4" }
-                CompactButton { width: parent.width / 2; text: "12.7 mm"; onClicked: marginLeft.text = marginRight.text = marginTop.text = marginBottom.text = "12.7" }
+                Repeater {
+                    model: [["Normal", "25.4", "25.4"], ["Narrow", "12.7", "12.7"],
+                            ["Moderate", "19.05", "25.4"], ["Wide", "50.8", "25.4"]]
+                    delegate: CompactButton {
+                        width: parent.width / 4
+                        text: modelData[0]
+                        onClicked: {
+                            marginLeft.text = marginRight.text = modelData[1]
+                            marginTop.text = marginBottom.text = modelData[2]
+                        }
+                    }
+                }
             }
             Row {
                 width: parent.width

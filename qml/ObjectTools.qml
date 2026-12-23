@@ -5,6 +5,8 @@ Page {
     id: tools
     allowedOrientations: Orientation.All
     readonly property var chart: office.document.chart || ({})
+    readonly property bool word: office.document.kind === "word"
+    readonly property var smartArt: (office.document.details || {}).smartArt || []
     readonly property bool workbook: office.document.kind === "sheet"
     readonly property bool selectedChart: chart.type !== undefined
     property int slideIndex: -1
@@ -17,10 +19,36 @@ Page {
     }
 
     function chartType(command) {
+        if (word) {
+            var groups = [
+                ["Column", [["Column", "barNormal"], ["Stacked column", "barStacked"], ["100% stacked column", "barStackedPer"], ["3D column", "barNormal3d"]]],
+                ["Bar", [["Bar", "hBarNormal"], ["Stacked bar", "hBarStacked"], ["100% stacked bar", "hBarStackedPer"], ["3D bar", "hBarNormal3d"]]],
+                ["Line", [["Line", "lineNormal"], ["Line with markers", "lineNormalMarker"], ["Stacked line", "lineStacked"], ["100% stacked line", "lineStackedPer"]]],
+                ["Area", [["Area", "areaNormal"], ["Stacked area", "areaStacked"], ["100% stacked area", "areaStackedPer"]]],
+                ["Circular", [["Pie", "pie"], ["3D pie", "pie3d"], ["Doughnut", "doughnut"], ["Radar", "radar"], ["Filled radar", "radarFilled"]]],
+                ["Scatter", [["Scatter", "scatter"], ["Straight lines", "scatterLineMarker"], ["Smooth lines", "scatterSmoothMarker"]]],
+                ["Combination", [["Column and line", "comboBarLine"], ["Column and line, secondary axis", "comboBarLineSecondary"], ["Area and bar", "comboAreaBar"]]]
+            ]
+            var choices = []
+            groups.forEach(function(group) {
+                group[1].forEach(function(chart) {
+                    choices.push({label:chart[0], value:chart[1], group:group[0]})
+                })
+            })
+            pageStack.push(picker, {title:"Chart type", searchable:true, choices:choices, choose:function(type) {
+                office.edit(command === "insertChartByName" ? "insertWordChart" : "changeWordChart", [type])
+            }})
+            return
+        }
         choose("Chart type", ["Column", "Bar", "Line", "Scatter", "Pie"],
             ["barNormal", "hBarNormal", "lineNormal", "scatter", "pie"], function(type) {
                 office.edit(command, [type, slideIndex])
             })
+    }
+
+    Component.onCompleted: {
+        if (word && !smartArt.length)
+            office.edit("smartArtLayouts", [])
     }
 
     Component { id: picker; ChoicePage {} }
@@ -123,6 +151,14 @@ Page {
                     pageStack.pop()
                     start()
                 }
+            }
+            ToolRow {
+                title: "Insert SmartArt"
+                visible: tools.word
+                enabled: tools.smartArt.length > 0
+                onClicked: pageStack.push(picker, {title:"SmartArt", searchable:true,
+                    choices:tools.smartArt.map(function(layout, index) { return {label:layout.label, value:index} }),
+                    choose:function(index) { office.edit("insertWordSmartArt", [index]) }})
             }
             ToolRow {
                 title: "Insert chart"

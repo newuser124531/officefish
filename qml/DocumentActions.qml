@@ -10,6 +10,9 @@ Column {
     property bool pdf
     property bool clipboardPaste
     property bool formatting
+    property bool wordRibbon
+    property bool ribbonOpen
+    property bool hasSelection
     property bool placingNote
     property bool selectionNote
     property string saveText: qsTranslate("OfficeFish", "Save")
@@ -20,6 +23,8 @@ Column {
 
     signal edit()
     signal pasteText()
+    signal copySelection()
+    signal cutSelection()
     signal save()
     signal tools()
     signal showFormat()
@@ -61,11 +66,11 @@ Column {
         id: quick
         x: Theme.paddingSmall
         width: parent.width - 2 * x
-        visible: actions.editing && !actions.pdf && !actions.source && actions.formatting
+        visible: actions.editing && !actions.source && actions.formatting
         height: visible ? Theme.itemSizeExtraSmall : 0
 
         Repeater {
-            model: [{label:"B", name:"Bold", command:"setBold"},
+            model: actions.pdf ? [] : [{label:"B", name:"Bold", command:"setBold"},
                     {label:"I", name:"Italic", command:"setItalic"},
                     {label:"U", name:"Underline", command:"setUnderline"}]
             delegate: CompactButton {
@@ -81,19 +86,27 @@ Column {
             }
         }
         CompactButton {
-            width: quick.width * 0.2
+            width: quick.width * (actions.pdf ? 0.5 : 0.2)
             text: "↶"
             Accessible.name: "Undo"
             enabled: actions.ready && actions.canUndo
             onClicked: actions.undo()
         }
         CompactButton {
-            width: quick.width * 0.2
+            width: quick.width * (actions.pdf ? 0.5 : 0.2)
             text: "↷"
             Accessible.name: "Redo"
             enabled: actions.ready && actions.canRedo
             onClicked: actions.redo()
         }
+    }
+
+    Row {
+        width: parent.width
+        visible: actions.editing && actions.wordRibbon && actions.hasSelection
+        height: visible ? Theme.itemSizeExtraSmall : 0
+        CompactButton { width: parent.width / 2; height: parent.height; text: "Cut"; enabled: actions.ready; onClicked: actions.cutSelection() }
+        CompactButton { width: parent.width / 2; height: parent.height; text: "Copy"; enabled: actions.ready; onClicked: actions.copySelection() }
     }
 
     Row {
@@ -112,8 +125,9 @@ Column {
             width: command.itemWidth
             height: parent.height
             text: actions.source ? (actions.issueCount ? "Issues (" + actions.issueCount + ")" : "Diagnostics")
-                 : actions.pdf ? "Notes" : qsTranslate("OfficeFish", "Tools")
+                 : actions.pdf ? "Notes" : actions.wordRibbon ? "Ribbon" : qsTranslate("OfficeFish", "Tools")
             enabled: actions.ready
+            primary: actions.ribbonOpen
             onClicked: {
                 if (actions.source) actions.diagnostics()
                 else if (actions.pdf) actions.showNotes()

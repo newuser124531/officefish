@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=59b41ee261d533a2cc4308b147d5c0502a53c226
+base=037a12230fcca757948dacfa013df0d9ad6640aa
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,8 +79,11 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Updates the README, installation instructions, user guide and maintainer documentation.
-The package includes the converter cancellation and interface language selection from 0.2.13.
+Adds a contextual Word ribbon and a PDF editing toolbar.
+Includes Word layout, paragraph, fonts, page numbers and RTF/TXT export.
+PDFs open in a native reader and can enter editing on the current page.
+Editing tools include visible text, signatures, ink, markup, forms, pictures,
+shapes and page organisation.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)
@@ -88,7 +91,7 @@ record remaining work and device checks.
 
 The attached source is the snapshot used for the RPM. SHA256SUMS covers
 both downloads. [Upstream sources and licences](https://github.com/$repo/blob/$tag/UPSTREAM.md)
-lists the bundled dependencies. The release needs an on-device smoke test.
+lists the bundled dependencies. The release is for testing on the Jolla.
 NOTES
 
 if gh release view "$tag" --repo "$repo" --json isDraft --jq '.isDraft' > "$work/existing" 2>/dev/null; then

@@ -12,18 +12,26 @@ DocumentInput::DocumentInput(QQuickItem *parent) : QQuickItem(parent)
     setFlag(ItemAcceptsInputMethod);
 }
 
+void DocumentInput::setTextContext(const QVariantMap &context)
+{
+    if (textContext_ == context)
+        return;
+    textContext_ = context;
+    emit textContextChanged();
+    if (hasActiveFocus())
+        QGuiApplication::inputMethod()->update(Qt::ImQueryInput);
+}
+
 QVariant DocumentInput::inputMethodQuery(Qt::InputMethodQuery query) const
 {
     switch (query) {
     case Qt::ImEnabled: return isEnabled();
     case Qt::ImCursorRectangle: return boundingRect();
-    // The engine owns the text and this input target exposes no surrounding
-    // paragraph. Sailfish would otherwise treat every key as a sentence start.
-    case Qt::ImHints: return int(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
-    case Qt::ImSurroundingText:
+    case Qt::ImHints: return textContext_.isEmpty() ? int(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase) : int(Qt::ImhNone);
+    case Qt::ImSurroundingText: return textContext_.value("text", QString());
     case Qt::ImCurrentSelection: return QString();
     case Qt::ImCursorPosition:
-    case Qt::ImAnchorPosition: return 0;
+    case Qt::ImAnchorPosition: return textContext_.value("start").toInt() - textContext_.value("origin").toInt();
     default: return QQuickItem::inputMethodQuery(query);
     }
 }
@@ -36,7 +44,16 @@ void DocumentInput::inputMethodEvent(QInputMethodEvent *event)
     }
     const qint64 start = event->replacementStart();
     const qint64 end = start + event->replacementLength();
-    // Surrounding text is unavailable. Handle IMEs that request deletion at the caret.
+    if (!textContext_.isEmpty() && event->replacementLength() > 0) {
+        const int caret = textContext_.value("start").toInt();
+        const int origin = textContext_.value("origin").toInt();
+        const int length = textContext_.value("text").toString().size();
+        if (caret + start >= origin && caret + end - origin <= length)
+            emit replacementRequested(textContext_, int(caret + start), int(caret + end), event->commitString());
+        event->accept();
+        return;
+    }
+    // Without surrounding text, handle deletion at the caret as keystrokes.
     if (start <= 0 && end >= 0) {
         for (qint64 count = 0; count < qMin(-start, qint64(64)); ++count)
             emit editingKey(8, false, false);

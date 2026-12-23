@@ -17,7 +17,14 @@ Item {
     property var pickPicture
     property var takePicture
     property var drawConnector
+    property var changeReflow
+    property var openWatermark
+    property var exportDocument
+    property var findDocument
+    property string ribbonTab: ""
     signal dismiss()
+
+    function inTab(tab) { return !ribbonTab || ribbonTab === tab }
 
     function edit(command, args) {
         if (!office.busy)
@@ -30,10 +37,21 @@ Item {
     }
 
     Component { id: choicePage; ChoicePage {} }
+    Component {
+        id: removeNotesDialog
+        Dialog {
+            property bool endnotes
+            allowedOrientations: Orientation.All
+            canAccept: !office.busy
+            DialogHeader { title: parent.endnotes ? "Remove all endnotes?" : "Remove all footnotes?"; acceptText: "Remove" }
+            onAccepted: tools.edit("removeNotes", [!endnotes, endnotes])
+        }
+    }
     Component { id: colourPage; ColourPage {} }
     Component { id: searchPage; SearchPage {} }
     Component { id: measurement; MeasurementDialog {} }
     Component { id: pageSetup; PageSetup {} }
+    Component { id: drawingStyles; DrawingStylePage {} }
     Component { id: objectTools; ObjectTools { drawConnector: tools.drawConnector } }
     Component {
         id: wordLink
@@ -167,12 +185,23 @@ Item {
         }
     }
     Component {
+        id: pageNumberPosition
+        ChoicePage {
+            title: "Page number position"
+            choices: [{label:"Header left", value:[1, 1]}, {label:"Header centre", value:[1, 2]},
+                      {label:"Header right", value:[1, 0]}, {label:"Footer left", value:[2, 1]},
+                      {label:"Footer centre", value:[2, 2]}, {label:"Footer right", value:[2, 0]}]
+            choose: function(position) { tools.edit("insertPageNumber", position) }
+        }
+    }
+    Component {
         id: headerFooterPage
         ChoicePage {
             title: "Headers and footers"
             choices: [{label:"Edit header on this page", value:"header"}, {label:"Edit footer on this page", value:"footer"},
                 {label:"Return to the document body", value:"end"}, {label:"Insert page number at the cursor", value:"number"},
                 {label:"Insert total page count at the cursor", value:"count"},
+                      {label:"Page number position", value:"numberPosition"},
                 {label:"Position and page numbering for this section", value:"layout"},
                 {label:tools.structure.differentFirst ? "Use the same first page" : "Use a different first page", value:"differentFirst"},
                 {label:tools.structure.differentOddEven ? "Use the same odd and even pages" : "Use different odd and even pages",
@@ -184,6 +213,8 @@ Item {
                 } else if (value === "end") {
                     tools.edit("endHeaderFooter")
                     tools.dismiss()
+                } else if (value === "numberPosition") {
+                    pageStack.push(pageNumberPosition)
                 } else if (value === "number") {
                     tools.edit("insertPageNumber", [-1, 2])
                     tools.dismiss()
@@ -280,6 +311,18 @@ Item {
                                     ? Theme.rgba(Theme.highlightColor, 0.35) : "transparent"
                             }
                         }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        preventStealing: true
+                        function chooseAt(x, y) {
+                            if (x < 0 || y < 0 || x >= width || y >= height)
+                                return
+                            columnCount.text = String(Math.floor(x * sizes.columns / width) + 1)
+                            rowCount.text = String(Math.floor(y * 6 / height) + 1)
+                        }
+                        onPressed: chooseAt(mouse.x, mouse.y)
+                        onPositionChanged: if (pressed) chooseAt(mouse.x, mouse.y)
                     }
                 }
                 TextField {
@@ -415,9 +458,10 @@ Item {
             id: contents
             width: parent.width
             enabled: !office.busy
-            SectionTitle { text: "Find and select" }
-            ToolRow { title: "Find and replace"; onClicked: pageStack.push(searchPage) }
+            SectionTitle { visible: (tools.inTab("View")); text: "Find and select" }
+            ToolRow { visible: (tools.inTab("View")); title: "Find and replace"; onClicked: tools.ribbonTab && tools.findDocument ? tools.findDocument() : pageStack.push(searchPage) }
             ToolRow {
+                visible: (tools.inTab("View"))
                 title: tools.sheet ? "Select cell range" : "Select text"
                 onClicked: {
                     var choose = tools.chooseSelection
@@ -425,10 +469,10 @@ Item {
                     choose()
                 }
             }
-            SectionTitle { text: "Document"; visible: !tools.sheet }
+            SectionTitle { text: "Document"; visible: (tools.inTab("Insert")) && (!tools.sheet)}
             ToolRow {
                 title: "Insert picture"
-                visible: tools.rich || tools.workbook
+                visible: (tools.inTab("Insert")) && (tools.rich || tools.workbook)
                 onClicked: {
                     var pick = tools.pickPicture
                     tools.dismiss()
@@ -437,32 +481,32 @@ Item {
             }
             ToolRow {
                 title: "Take a photo"
-                visible: tools.rich || tools.workbook
+                visible: (tools.inTab("Insert")) && (tools.rich || tools.workbook)
                 onClicked: {
                     var take = tools.takePicture
                     tools.dismiss()
                     take()
                 }
             }
-            ToolRow { title: "Shapes and charts"; visible: tools.rich || tools.workbook; onClicked: pageStack.push(objectTools) }
+            ToolRow { title: "Shapes and charts"; visible: (tools.inTab("Insert")) && (tools.rich || tools.workbook); onClicked: pageStack.push(objectTools) }
             ToolRow {
                 title: "Word count"
-                visible: !tools.sheet
+                visible: (tools.inTab("View")) && (!tools.sheet)
                 onClicked: pageStack.push(infoPage)
             }
             ToolRow {
                 title: "Document outline"
-                visible: tools.rich
+                visible: (tools.inTab("View")) && (tools.rich)
                 onClicked: pageStack.push(infoPage, {outline: true})
             }
             ToolRow {
                 title: "Insert table"
-                visible: tools.rich
+                visible: (tools.inTab("Insert")) && (tools.rich)
                 onClicked: pageStack.push(tableDialog)
             }
             ToolRow {
                 title: "Table actions"
-                visible: tools.rich && !!tools.structure.inTable
+                visible: (tools.inTab("Table") || tools.ribbonTab === "Insert") && (tools.rich && !!tools.structure.inTable)
                 onClicked: tools.pick(title, [
                     {label:"Insert row above", value:"rowAbove"}, {label:"Insert row below", value:"rowBelow"},
                     {label:"Insert column left", value:"columnLeft"}, {label:"Insert column right", value:"columnRight"},
@@ -473,7 +517,7 @@ Item {
             }
             ToolRow {
                 title: "Table style"
-                visible: tools.rich && !!tools.structure.inTable
+                visible: (tools.inTab("Table") || tools.ribbonTab === "Insert") && (tools.rich && !!tools.structure.inTable)
                 onClicked: {
                     var picker = pageStack.push(stylesPage)
                     picker.selectedStyle.connect(function(name, style) { tools.edit("setTableStyle", [style]) })
@@ -481,7 +525,7 @@ Item {
             }
             ToolRow {
                 title: "Insert break"
-                visible: tools.rich
+                visible: (tools.inTab("Insert")) && (tools.rich)
                 onClicked: tools.pick(title, [
                     {label:"Line break", value:"line"}, {label:"Page break", value:"page"},
                     {label:"Column break", value:"column"}, {label:"Section break on next page", value:"sectionNextPage"},
@@ -490,17 +534,17 @@ Item {
                     {label:"Continuous section break", value:"sectionContinuous"}
                 ], "insertBreak")
             }
-            ToolRow { title: "Page setup"; visible: tools.rich; onClicked: pageStack.push(pageSetup) }
-            ToolRow { title: "Headers and footers"; visible: tools.rich; onClicked: pageStack.push(headerFooterPage) }
+            ToolRow { title: "Page setup"; visible: (tools.inTab("Layout")) && (tools.rich); onClicked: pageStack.push(pageSetup) }
+            ToolRow { title: "Headers and footers"; visible: (tools.inTab("Header") || tools.ribbonTab === "Insert") && (tools.rich); onClicked: pageStack.push(headerFooterPage) }
             ToolRow {
                 title: tools.doc.link ? "Edit link" : "Insert link"
-                visible: tools.rich
+                visible: (tools.inTab("Insert")) && (tools.rich)
                 onClicked: pageStack.push(wordLink)
             }
-            ToolRow { title: "Remove link"; visible: tools.rich && !!tools.doc.link; onClicked: tools.edit("removeWordLink") }
+            ToolRow { title: "Remove link"; visible: (tools.inTab("Insert")) && (tools.rich && !!tools.doc.link); onClicked: tools.edit("removeWordLink") }
             ToolRow {
                 title: "Insert symbol"
-                visible: tools.rich
+                visible: (tools.inTab("Insert")) && (tools.rich)
                 onClicked: tools.pick(title, ["©", "®", "™", "€", "£", "¥", "±", "×", "÷", "≠", "≤", "≥",
                     "∞", "°", "µ", "Ω", "§", "¶", "•", "–", "—", "…", "✓", "→", "←"].map(function(symbol) {
                         return {label:symbol, value:symbol}
@@ -508,30 +552,35 @@ Item {
             }
             ToolRow {
                 title: "Insert or update table of contents"
-                visible: tools.rich
+                visible: (tools.inTab("References")) && (tools.rich)
                 onClicked: pageStack.push(choicePage, {title:title, choices:[{label:"Insert", value:"addTableOfContents"},
                     {label:"Update", value:"updateTableOfContents"}], choose:function(command) { tools.edit(command) }})
             }
             ToolRow {
                 title: "End columns here"
-                visible: tools.rich
+                visible: (tools.inTab("Layout")) && (tools.rich)
                 onClicked: tools.pick(title, [{label:"Balance columns and continue on this page", value:"sectionContinuous"},
                     {label:"Continue on the next page", value:"sectionNextPage"}], "insertBreak")
             }
             ToolRow {
                 title: "Footnotes and endnotes"
-                visible: tools.rich
+                visible: (tools.inTab("References")) && (tools.rich)
                 onClicked: pageStack.push(choicePage, {title:title, choices:[{label:"Insert footnote", value:"addFootnote"},
                     {label:"Insert endnote", value:"addEndnote"}, {label:"Return to note reference", value:"endNoteEditing"},
                     {label:"Next footnote", value:"nextFootnote"}, {label:"Previous footnote", value:"previousFootnote"},
                     {label:"Next endnote", value:"nextEndnote"}, {label:"Previous endnote", value:"previousEndnote"},
                     {label:"Footnote settings", value:"footnotes"}, {label:"Endnote settings", value:"endnotes"},
                     {label:"Convert all footnotes to endnotes", value:"toEndnotes"},
-                    {label:"Convert all endnotes to footnotes", value:"toFootnotes"}], choose:function(command) {
+                    {label:"Convert all endnotes to footnotes", value:"toFootnotes"},
+                    {label:"Swap footnotes and endnotes", value:"swap"},
+                    {label:"Remove all footnotes", value:"removeFootnotes"},
+                    {label:"Remove all endnotes", value:"removeEndnotes"}], choose:function(command) {
                         if (command === "footnotes" || command === "endnotes")
                             pageStack.push(noteSettingsPage, {endnote:command === "endnotes"})
-                        else if (command === "toEndnotes" || command === "toFootnotes")
+                        else if (command === "toEndnotes" || command === "toFootnotes" || command === "swap")
                             tools.edit("convertNotes", [command])
+                        else if (command === "removeFootnotes" || command === "removeEndnotes")
+                            pageStack.push(removeNotesDialog, {endnotes: command === "removeEndnotes"})
                         else if (/^(next|previous)/.test(command)) {
                             tools.edit("gotoNote", [/Endnote$/.test(command), /^next/.test(command)])
                             tools.dismiss()
@@ -541,17 +590,22 @@ Item {
                         }
                     }})
             }
-            SectionTitle { text: "Review"; visible: tools.rich }
+            ToolRow {
+                title: "Style and order object"
+                visible: tools.ribbonTab === "Picture"
+                onClicked: pageStack.push(drawingStyles)
+            }
+            SectionTitle { text: "Review"; visible: (tools.inTab("Review")) && (tools.rich)}
             ToolRow {
                 title: "Track changes"
-                visible: tools.rich
+                visible: (tools.inTab("Review")) && (tools.rich)
                 selected: !!tools.structure.trackChanges
                 detail: selected ? "On" : "Off"
                 onClicked: tools.edit("setTrackChanges", [!selected])
             }
             ToolRow {
                 title: "Review changes"
-                visible: tools.rich && !!tools.structure.hasChanges
+                visible: (tools.inTab("Review")) && (tools.rich && !!tools.structure.hasChanges)
                 onClicked: tools.pick(title, [
                     {label:"Next change", value:"next"}, {label:"Previous change", value:"previous"},
                     {label:"Accept selected change", value:"accept"}, {label:"Reject selected change", value:"reject"}
@@ -559,7 +613,7 @@ Item {
             }
             ToolRow {
                 title: "Changes by author"
-                visible: tools.rich
+                visible: (tools.inTab("Review")) && (tools.rich)
                 enabled: !!tools.structure.hasChanges && !!tools.reviewChanges
                 onClicked: {
                     var open = tools.reviewChanges
@@ -569,19 +623,63 @@ Item {
             }
             ToolRow {
                 title: "Review display"
-                visible: tools.rich
+                visible: (tools.inTab("Review")) && (tools.rich)
                 onClicked: tools.pick(title, [{label:"Markup", value:0}, {label:"Final", value:1},
                     {label:"Original", value:2}], "setReviewMode")
             }
             ToolRow {
                 title: "Accept all tracked changes"
-                visible: tools.rich && !!tools.structure.hasChanges
+                visible: (tools.inTab("Review")) && (tools.rich && !!tools.structure.hasChanges)
                 onClicked: pageStack.push(reviewAllDialog)
             }
             ToolRow {
                 title: "Reject all tracked changes"
-                visible: tools.rich && !!tools.structure.hasChanges
+                visible: (tools.inTab("Review")) && (tools.rich && !!tools.structure.hasChanges)
                 onClicked: pageStack.push(reviewAllDialog, {acceptingChanges:false})
+            }
+            ToolRow {
+                title: "Mobile view"
+                visible: tools.ribbonTab === "View"
+                onClicked: tools.changeReflow()
+            }
+            ToolRow {
+                title: "Watermark"
+                visible: tools.ribbonTab === "Layout" && !!tools.openWatermark
+                onClicked: tools.openWatermark()
+            }
+            ToolRow {
+                title: "Page number position"
+                visible: tools.ribbonTab === "Insert" || tools.ribbonTab === "Header"
+                onClicked: pageStack.push(pageNumberPosition)
+            }
+            ToolRow {
+                title: "Open link at cursor"
+                visible: tools.ribbonTab === "Insert" && !!tools.doc.link
+                onClicked: tools.edit("followLink")
+            }
+            ToolRow {
+                title: "Restore original picture size"
+                visible: tools.ribbonTab === "Picture"
+                onClicked: tools.edit("restorePictureSize")
+            }
+            ToolRow {
+                title: "Wrap text around picture"
+                visible: tools.ribbonTab === "Picture"
+                onClicked: tools.pick(title, [
+                    {label:"In line", value:0}, {label:"Square", value:1},
+                    {label:"Tight", value:2}, {label:"Top and bottom", value:4},
+                    {label:"Behind text", value:5}, {label:"In front of text", value:6}
+                ], "setPictureWrap")
+            }
+            ToolRow {
+                title: "Delete picture"
+                visible: tools.ribbonTab === "Picture"
+                onClicked: tools.edit("inputKey", [46, false, false])
+            }
+            ToolRow {
+                title: "Export document"
+                visible: tools.ribbonTab === "View" && !!tools.exportDocument
+                onClicked: tools.exportDocument()
             }
             SectionTitle { text: "Cells"; visible: tools.sheet }
             ToolRow { title: "Copy range"; visible: tools.sheet; onClicked: tools.edit("copyWorksheet") }

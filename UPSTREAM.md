@@ -79,6 +79,12 @@ passes an application-owned x2t process callback to the pinned core and uses
 the same callback for converter tasks that editors-engine starts directly.
 The command-line renderer retains the upstream default.
 
+[`packaging/patches/pdf-controls.patch`](packaging/patches/pdf-controls.patch)
+adds native editor access to PDF form and annotation state.
+[`packaging/patches/pdf-page-layout.patch`](packaging/patches/pdf-page-layout.patch)
+routes page moves and rotation through the pinned editor's page locks and
+history actions.
+
 ## Source diagnostics
 
 - [Tree-sitter JavaScript v0.23.1](https://github.com/tree-sitter/tree-sitter-javascript/tree/v0.23.1)

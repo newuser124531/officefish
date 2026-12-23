@@ -1,5 +1,5 @@
 Name:           harbour-officefish
-Version:        0.2.14
+Version:        0.2.15
 Release:        1
 Summary:        Offline document editing for Sailfish OS
 License:        AGPL-3.0-only

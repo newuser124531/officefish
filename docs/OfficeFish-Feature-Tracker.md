@@ -2,7 +2,21 @@
 
 **Baseline:** OfficeFish 0.2.3 and main at commit 59b41ee, reviewed on 22 December 2026. **Target:** a native Sailfish OS office suite with offline viewing, editing, creation and export. The tables retain that baseline. The reviews record implementation, acceptance checks and additions to the tracker.
 
-[0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+[0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+
+## 0.2.15 review
+
+| Target | 0.2.15 | Jolla acceptance checks |
+| --- | --- | --- |
+| Word ribbon, #124–#125 | Verify | Switch between portrait and landscape with a selection. Enter and exit the ribbon with the keyboard open. Select a table, picture, footnote and header. The separate specialist tools and command catalogue are still available. |
+| Word formatting, #022–#025, #028, #032 | Verify | Apply a theme colour, change the theme, drag to insert a table and try all six page-number positions. Verify paragraph pagination, notes, margins and paper sizes in reopened DOCX and ODT. |
+| Word keyboard, #122 | Verify | Type, compose and accept keyboard suggestions in a paragraph. Move the caret or change the selection while typing and confirm a stale replacement leaves existing text alone. Check manual Shift and mixed case. |
+| Word font organisation and exports | Verify | Search document, recently used and available fonts. Export the same page as RTF and TXT and open both copies. |
+| PDF viewing, #137–#139 | Verify | Open a long PDF, double-tap to zoom and enter editing far from page one. Compare reading latency and memory, and check scroll/page transitions and the reading anchor. |
+| PDF toolbar, #080, #095–#096, #140 | Verify | Place, move, resize and delete a signature and picture. Test text box formatting, all markup modes, pen/eraser and undo/redo. Fill rotated text, list, combo, radio and checkbox fields. Check the missing-field count and reopen in another reader. |
+| PDF page organisation | Verify | Insert, rotate, move and delete pages. Confirm form fields and annotations move with their pages and survive save and reopen. Test existing-page text conversion independently. |
+| Word advanced proofing and objects | Partial | Word can insert installed SmartArt layouts and has a larger chart type picker. Dictionary-based document proofing, editing SmartArt structure, advanced effects and comment mentions remain open. |
+| #087 | Partial | Protected PDFs open for reading and can be copied intact. Editing with protection preserved remains open. |
 
 ## 0.2.13 review
 

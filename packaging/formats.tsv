@@ -1,8 +1,8 @@
 id	kind	create	write	label	extensions	mime	exports
-docx	word	1	docx	Word document	docx	application/vnd.openxmlformats-officedocument.wordprocessingml.document	pdf,png,docx,odt
-odt	word	1	odt	OpenDocument text	odt	application/vnd.oasis.opendocument.text	pdf,png,docx,odt
-rtf	word	1	rtf	Rich text	rtf	application/rtf;text/rtf	pdf,png,docx,odt
-doc	word	0	docx	Legacy Word document	doc	application/msword	pdf,png,docx,odt
+docx	word	1	docx	Word document	docx	application/vnd.openxmlformats-officedocument.wordprocessingml.document	pdf,png,docx,odt,rtf,txt
+odt	word	1	odt	OpenDocument text	odt	application/vnd.oasis.opendocument.text	pdf,png,docx,odt,rtf,txt
+rtf	word	1	rtf	Rich text	rtf	application/rtf;text/rtf	pdf,png,docx,odt,rtf,txt
+doc	word	0	docx	Legacy Word document	doc	application/msword	pdf,png,docx,odt,rtf,txt
 xlsx	sheet	1	xlsx	Excel workbook	xlsx	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	pdf,png,xlsx,ods,csv,tsv
 ods	sheet	1	ods	OpenDocument spreadsheet	ods	application/vnd.oasis.opendocument.spreadsheet	pdf,png,xlsx,ods,csv,tsv
 xls	sheet	0	xls	Legacy Excel workbook	xls	application/vnd.ms-excel	pdf,png,xlsx,ods,csv,tsv
@@ -26,9 +26,9 @@ yaml	source	1	yaml	YAML	yaml,yml	application/yaml;application/x-yaml;text/yaml;t
 toml	source	1	toml	TOML	toml	application/toml;text/x-toml	pdf,txt
 xml	source	1	xml	XML and stylesheets	xml,xsd,xsl,xslt	application/xml;text/xml;application/xslt+xml	pdf,txt
 ini	source	1	ini	Configuration	ini,conf,cfg,env,properties	application/x-ini;text/x-ini;text/x-java-properties	pdf,txt
-docm	word	0	docx	Macro-enabled Word document	docm	application/vnd.ms-word.document.macroenabled.12	pdf,png,docx,odt
-dotx	word	0	docx	Word template	dotx	application/vnd.openxmlformats-officedocument.wordprocessingml.template	pdf,png,docx,odt
-ott	word	0	odt	OpenDocument text template	ott	application/vnd.oasis.opendocument.text-template	pdf,png,docx,odt
+docm	word	0	docx	Macro-enabled Word document	docm	application/vnd.ms-word.document.macroenabled.12	pdf,png,docx,odt,rtf,txt
+dotx	word	0	docx	Word template	dotx	application/vnd.openxmlformats-officedocument.wordprocessingml.template	pdf,png,docx,odt,rtf,txt
+ott	word	0	odt	OpenDocument text template	ott	application/vnd.oasis.opendocument.text-template	pdf,png,docx,odt,rtf,txt
 xlsm	sheet	0	xlsx	Macro-enabled Excel workbook	xlsm	application/vnd.ms-excel.sheet.macroenabled.12	pdf,png,xlsx,ods,csv,tsv
 xltx	sheet	0	xlsx	Excel template	xltx	application/vnd.openxmlformats-officedocument.spreadsheetml.template	pdf,png,xlsx,ods,csv,tsv
 ots	sheet	0	ods	OpenDocument spreadsheet template	ots	application/vnd.oasis.opendocument.spreadsheet-template	pdf,png,xlsx,ods,csv,tsv

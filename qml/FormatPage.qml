@@ -7,10 +7,11 @@ Item {
     readonly property var doc: office.document
     readonly property bool sheet: doc.kind === "sheet"
     readonly property bool slide: doc.kind === "slide"
+    readonly property bool word: doc.kind === "word"
     readonly property bool workbook: sheet && !doc.delimited
     readonly property var format: doc.formatting || ({})
     readonly property var details: doc.details || ({})
-    readonly property var sizes: [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26,
+    readonly property var sizes: [8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26,
                                   28, 30, 32, 34, 36, 40, 44, 48, 54, 60, 66, 72, 96]
 
     function edit(command, args) {
@@ -25,7 +26,32 @@ Item {
 
     function colour(title, current, reset, command) {
         pageStack.push(colourPage, {title: title, currentValue: current || "", resetText: reset,
+                           themeColours: command === "setHighlight" ? [] : (details.themeColours || []),
+                           linkTheme: word && command !== "setHighlight",
                            choose: function(next) { edit(command, [next]) }})
+    }
+
+    function chooseFont() {
+        if (!word) {
+            pick("Font family", details.fonts, format.FontName, "setFontName", true)
+            return
+        }
+        var choices = []
+        var groups = [{"name":"Document fonts", "names":details.documentFonts || []},
+                      {"name":"Recently used", "names":window.recentWordFonts},
+                      {"name":"Available fonts", "names":details.fonts || []}]
+        groups.forEach(function(group) {
+            group.names.forEach(function(name) {
+                choices.push({label:name, value:name, group:group.name})
+            })
+        })
+        pageStack.push(choicePage, {title:"Font family", choices:choices, currentValue:format.FontName,
+            searchable:true, choose:function(name) {
+                window.recentWordFonts = [name].concat(window.recentWordFonts.filter(function(font) {
+                    return font !== name
+                })).slice(0, 8)
+                edit("setFontName", [name])
+            }})
     }
 
     function measure(title, label, initial, min, max, command, scale) {
@@ -115,14 +141,20 @@ Item {
                 title: "Font family"
                 detail: format.FontName || "Choose"
                 enabled: !!details.fonts && details.fonts.length > 0
-                onClicked: pick(title, details.fonts, format.FontName, "setFontName", true)
+                onClicked: chooseFont()
             }
             ToolRow {
                 title: "Font size"
                 detail: format.FontSize ? format.FontSize + " pt" : "Choose"
-                onClicked: pick(title, sizes.map(function(size) {
+                onClicked: pageStack.push(choicePage, {title:title, choices: sizes.map(function(size) {
                     return {label: size + " pt", value: size}
-                }), format.FontSize, "setFontSize")
+                }).concat([{label:"Custom size…", value:0}]), currentValue:format.FontSize,
+                    choose:function(size) {
+                        if (size)
+                            edit("setFontSize", [size])
+                        else
+                            measure("Font size", "Size (pt)", format.FontSize || 12, 8, 96, "setFontSize")
+                    }})
             }
             Repeater {
                 model: [
@@ -190,7 +222,8 @@ Item {
                 visible: !sheet
                 onClicked: pageStack.push(choicePage, {title: title, choices: [
                     {label:"Single", value:1}, {label:"1.15 lines", value:1.15},
-                    {label:"1.5 lines", value:1.5}, {label:"Double", value:2}
+                    {label:"1.5 lines", value:1.5}, {label:"Double", value:2},
+                    {label:"2.5 lines", value:2.5}, {label:"Triple", value:3}
                 ], choose: function(value) { edit("setLineSpacing", [1, value]) }})
             }
             ToolRow {
@@ -204,6 +237,44 @@ Item {
                         minimum: 0.1, maximum: rule === 1 ? 10 : 600})
                     dialog.applied.connect(function(value) { edit("setLineSpacing", [rule, rule === 1 ? value : value * 25.4 / 72]) })
                 }})
+            }
+            Column {
+                width: parent.width
+                visible: formatPage.word
+                Repeater {
+                    model: [{label:"Above paragraph", key:"SpacingBefore"}, {label:"Below paragraph", key:"SpacingAfter"}]
+                    delegate: Row {
+                        id: spacingRow
+                        readonly property string spacingKey: modelData.key
+                        x: Theme.horizontalPageMargin
+                        width: contents.width - 2 * x
+                        height: Theme.itemSizeExtraSmall
+                        readonly property real points: Math.max(0, format[modelData.key] || 0) * 72 / 25.4
+                        Label {
+                            width: parent.width - 2 * Theme.itemSizeExtraSmall
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label + " · " + parent.points.toFixed(1) + " pt"
+                            elide: Text.ElideRight
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+                        Repeater {
+                            model: [-1, 1]
+                            delegate: CompactButton {
+                                width: Theme.itemSizeExtraSmall
+                                text: modelData < 0 ? "−" : "+"
+                                Accessible.name: (modelData < 0 ? "Decrease" : "Increase") + " paragraph spacing"
+                                onClicked: {
+                                    var before = Math.max(0, format.SpacingBefore || 0)
+                                    var after = Math.max(0, format.SpacingAfter || 0)
+                                    var delta = modelData * 6 * 25.4 / 72
+                                    edit("setParagraphSpacing", [
+                                        spacingRow.spacingKey === "SpacingBefore" ? Math.max(0, before + delta) : before,
+                                        spacingRow.spacingKey === "SpacingAfter" ? Math.max(0, after + delta) : after])
+                                }
+                            }
+                        }
+                    }
+                }
             }
             ToolRow {
                 title: "Spacing before and after"
@@ -243,6 +314,27 @@ Item {
                 onClicked: pick(title, [{label:"Left to right", value:false}, {label:"Right to left", value:true}],
                     sheet ? undefined : !!format.Rtl, "setRtl")
             }
+            Row {
+                width: parent.width
+                visible: formatPage.word
+                height: visible ? Theme.itemSizeExtraSmall : 0
+                Repeater {
+                    model: [{label:"Bullets", type:0}, {label:"Numbers", type:1},
+                            {label:"− Indent", indent:false}, {label:"+ Indent", indent:true}]
+                    delegate: CompactButton {
+                        width: contents.width / 4
+                        height: Theme.itemSizeExtraSmall
+                        text: modelData.label
+                        primary: modelData.type !== undefined && format.List === modelData.type
+                        onClicked: {
+                            if (modelData.type !== undefined)
+                                edit("setList", [primary ? -1 : modelData.type, primary ? -1 : 1])
+                            else
+                                edit("indent", [modelData.indent])
+                        }
+                    }
+                }
+            }
             ToolRow {
                 title: "Lists"
                 visible: !sheet
@@ -259,6 +351,23 @@ Item {
                 title: "Clear formatting"
                 visible: !sheet
                 onClicked: edit("clearFormatting")
+            }
+            SectionTitle { text: "Paragraph options"; visible: !sheet && !slide }
+            Repeater {
+                model: !sheet && !slide ? [
+                    {name:"Contextual spacing", id:"contextualSpacing", field:"ContextualSpacing"},
+                    {name:"Page break before", id:"pageBreakBefore", field:"PageBreakBefore"},
+                    {name:"Widow and orphan control", id:"widowControl", field:"WidowControl"},
+                    {name:"Keep lines together", id:"keepLines", field:"KeepLines"},
+                    {name:"Keep with next", id:"keepNext", field:"KeepNext"},
+                    {name:"Suppress line numbers", id:"suppressLineNumbers", field:"SuppressLineNumbers"}
+                ] : []
+                delegate: ToolRow {
+                    title: modelData.name
+                    selected: !!formatPage.format[modelData.field]
+                    detail: selected ? "On" : "Off"
+                    onClicked: formatPage.edit("setParagraphOption", [modelData.id, !selected])
+                }
             }
             SectionTitle { text: "Format painter"; visible: !sheet && !slide }
             ToolRow {

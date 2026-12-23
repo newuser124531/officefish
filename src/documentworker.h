@@ -57,6 +57,7 @@ private:
     static int convertTask(const wchar_t *path);
     ConversionProcess converter_;
     bool announceConversion_ = false;
+    void enablePdfEditing();
     struct Session;
     std::unique_ptr<Session> session_;
     bool refresh(bool redraw = false, bool followSelection = false);

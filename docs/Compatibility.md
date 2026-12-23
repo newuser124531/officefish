@@ -5,7 +5,7 @@ supported editing and output paths.
 
 | Format | Workflows |
 | --- | --- |
-| DOCX, ODT, RTF | Create, edit and save. RTF keeps basic formatting. Export to DOCX or ODT for richer editing. |
+| DOCX, ODT, RTF | Create, edit and save. Export Word documents to DOCX, ODT, RTF, TXT or PDF. RTF and TXT export retain the formatting supported by each format. |
 | DOC | Read and edit an imported copy. Save as DOCX or export to ODT or PDF. |
 | DOCM, DOTX, OTT | Open and edit, then save to a DOCX or ODT copy. |
 | XLSX, ODS | Create workbooks, edit cells and formulas, and save in the original format. Export to XLSX, ODS, PDF or delimited text. |
@@ -15,7 +15,7 @@ supported editing and output paths.
 | PPTX, ODP | Create and edit presentations. Organise slides, edit notes, present full-screen and export PDF handouts or a slide image. |
 | PPT, PPS | Read legacy presentations and edit a copy saved as PPTX. |
 | PPTM, PPSX, OTP | Open and edit, then save to a PPTX or ODP copy. |
-| PDF | Resume reading, find text and use the outline, thumbnails and links. Edit supported fields, add notes, draw ink or a signature, and mark selected text. Password-protected PDFs open in reading view. Save a copy or export the complete PDF to keep its protection. |
+| PDF | Resume reading, find text and use the outline, thumbnails and links. Fill fields, add notes or text boxes, draw ink or a signature, insert pictures and shapes, and organise pages. Convert supported page content for editing. Password-protected PDFs open in reading view. Save a copy or export the complete PDF to keep its protection. |
 | XPS, OXPS, DJVU, DJV | Read, browse the outline and follow links. Search and copy text where available. Export a visual PDF or PNG. |
 | TXT, TEXT, LOG | Edit and find text, choose the encoding and switch line wrapping. |
 | Markdown | Edit the source and switch between **Code** and **Formatted**. Export to HTML or PDF. |

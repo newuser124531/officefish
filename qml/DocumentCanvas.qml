@@ -60,6 +60,7 @@ PinchArea {
     signal tapped(int pageNumber, real xMm, real yMm)
     signal held(int pageNumber, real xMm, real yMm)
     signal doubleTapped(int pageNumber, real xMm, real yMm)
+    signal readingDoubleTap(real x, real y)
     signal rangeSelected(var start, var end)
     signal formulaReference(var start, var end)
     signal selectAxis(bool column, int index)
@@ -260,7 +261,8 @@ PinchArea {
     function restoreReadingPosition(position) {
         viewArea.cancelFlick()
         setZoom(position.zoom || 1, 0, 0)
-        var paper = layout.pages[continuous && !sheet ? pagedIndex : 0]
+        var index = position.page === undefined ? pagedIndex : position.page
+        var paper = layout.pages[continuous && !sheet ? index : 0]
         if (!paper)
             return
         positioning = true
@@ -461,11 +463,14 @@ PinchArea {
                 clip: true
 
                 Image {
-                    visible: !!paper.tile.id && paper.tile.size.width === paper.width && paper.tile.size.height === paper.height
-                    x: paper.tile.area ? paper.tile.area.x : 0
-                    y: paper.tile.area ? paper.tile.area.y : 0
-                    width: paper.tile.area ? paper.tile.area.width : 0
-                    height: paper.tile.area ? paper.tile.area.height : 0
+                    // Keep the previous tile scaled while a tile at the new zoom is rendered.
+                    readonly property real scaleX: paper.tile.size ? paper.width / paper.tile.size.width : 1
+                    readonly property real scaleY: paper.tile.size ? paper.height / paper.tile.size.height : 1
+                    visible: !!paper.tile.id
+                    x: paper.tile.area ? paper.tile.area.x * scaleX : 0
+                    y: paper.tile.area ? paper.tile.area.y * scaleY : 0
+                    width: paper.tile.area ? paper.tile.area.width * scaleX : 0
+                    height: paper.tile.area ? paper.tile.area.height * scaleY : 0
                     cache: false
                     source: visible ? "image://officefish/" + paper.tile.id : ""
                 }
@@ -527,6 +532,10 @@ PinchArea {
                     canvas.tapped(at.page, at.x, at.y)
             }
             onDoubleTappedAt: {
+                if (!canvas.editing) {
+                    canvas.readingDoubleTap(viewportX, viewportY)
+                    return
+                }
                 var at = canvas.pointAt(viewportX, viewportY, true)
                 if (at)
                     canvas.doubleTapped(at.page, at.x, at.y)

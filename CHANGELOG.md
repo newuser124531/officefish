@@ -1,5 +1,24 @@
 # OfficeFish version history
 
+## 0.2.15
+
+- Open the contextual Word ribbon beside the document in landscape and below
+  it in portrait. Use Home, Insert, Layout, References, View and Review, with
+  extra tools for the selected table, picture or header/footer.
+- Apply theme-linked colours, choose document and recently used fonts, enter
+  exact point sizes and adjust paragraph pagination and spacing. Drag to size
+  a table, place page numbers in six positions, and export Word files to RTF
+  or TXT. Word typing supplies nearby text to the keyboard at a single caret.
+- Insert SmartArt from the bundled Euro-Office catalogue and choose from
+  grouped chart types in Word.
+- Read PDFs in the native viewer and enter editing at the current position.
+  The PDF toolbar offers text, drawn signatures cropped to the ink, pen,
+  eraser, highlights, underline, strikeout, form fields and undo/redo.
+- Insert blank PDF pages, delete, rotate or move pages, and add pictures and
+  shapes. Set fill, outline, opacity, shadow and object order in Word and
+  PDF. Required form fields are outlined and counted in the save notice.
+  The converted-page editing route remains available for eligible pages.
+
 ## 0.2.14
 
 - Reorganise the README, installation instructions, user guide and developer

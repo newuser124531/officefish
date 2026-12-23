@@ -8,6 +8,8 @@ Page {
     property string currentValue
     property string resetText
     property var choose
+    property var themeColours: []
+    property bool linkTheme: false
     readonly property var palette: [
         ["Black", "000000"], ["White", "FFFFFF"], ["Slate", "475569"], ["Grey", "9CA3AF"],
         ["Red", "C62828"], ["Orange", "EF6C00"], ["Yellow", "FDD835"], ["Green", "287C53"],
@@ -38,6 +40,33 @@ Page {
                 selected: !picker.currentValue
                 onClicked: picker.selectColour("")
             }
+            SectionTitle { text: "Document theme"; visible: picker.themeColours.length > 0 }
+            Grid {
+                id: themeGrid
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                columns: Math.max(4, Math.floor(width / Theme.itemSizeSmall))
+                spacing: Theme.paddingSmall
+                visible: picker.themeColours.length > 0
+                Repeater {
+                    model: picker.themeColours
+                    delegate: BackgroundItem {
+                        width: (themeGrid.width - (themeGrid.columns - 1) * themeGrid.spacing) / themeGrid.columns
+                        height: Math.max(width, Theme.itemSizeExtraSmall)
+                        Accessible.name: "Theme colour #%1".arg(modelData)
+                        Accessible.role: Accessible.Button
+                        onClicked: picker.selectColour(picker.linkTheme ? "theme:" + index : modelData)
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: Theme.paddingSmall / 2
+                            radius: 2
+                            color: "#" + modelData
+                            border.color: Theme.secondaryColor
+                        }
+                    }
+                }
+            }
+            SectionTitle { text: "Colours"; visible: picker.themeColours.length > 0 }
             Grid {
                 id: grid
                 x: Theme.horizontalPageMargin
