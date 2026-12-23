@@ -32,11 +32,32 @@ from a panel heading to close it. **Done** returns to reading.
 In a formula, tap another cell to insert its address. Touch and hold, then
 drag to reference a range. Switch worksheet tabs to insert a reference from
 another sheet. Use **ƒx** to choose a function and confirm to write the
-formula into the original cell. Cancelling keeps the previous value.
+formula into the original cell. The keyboard’s Enter key commits and
+advances down the worksheet. The tick commits in place. Cancelling keeps
+the previous value.
 
-Open **Document options** in a slide deck and choose **Present from this
-slide** or **Present from start**. Swipe to move between slides and tap to
-show or hide the controls. Choose **Export → Handout** for four slides per PDF sheet.
+Select the cells you want to work with before opening **Tools → Workbook
+data**. Sort by one or two columns, add a filter or a table, remove
+duplicates, set a validation rule or name a range. Select a filtered
+column’s cell to filter by the value it displays. To create a basic pivot
+table, select the source including headings and choose a row field and a
+value field. The pivot opens on a new sheet. Select a pivot cell and use
+**Refresh pivot table** after editing its source.
+
+In the drawing tools, select a chart and open its settings to set the
+legend, labels, gridlines and axes. In worksheets, a chart’s source can be
+entered as a cell range.
+
+Tap a slide in the filmstrip to navigate. In Edit, use **Tools** to add
+a slide with a layout preview, change the design and background, or choose
+a transition. The **Transition** page sets the effect, duration and
+click or timed advance for the current slide or the entire deck. Use **Insert
+table** and enter its size to choose a table style before inserting it.
+
+Open **Document options** and choose **Present from this slide** or
+**Present from start**. Swipe to move between slides and tap to show or
+hide the controls. The presenter panel shows the next slide and local
+speaker notes. Choose **Export → Handout** for four slides per PDF sheet.
 
 ## Read and annotate PDFs
 

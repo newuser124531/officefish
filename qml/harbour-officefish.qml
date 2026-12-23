@@ -166,6 +166,7 @@ ApplicationWindow {
             property int pagedIndex: 0
             property bool cellEditing: false
             property bool cellCommitPending: false
+            property bool keepCellKeyboard: false
             property int cellColumn: -1
             property int cellRow: -1
             property int cellSheet: -1
@@ -392,6 +393,10 @@ ApplicationWindow {
                 edit("setUnderline", "Toggle underline", "Formatting", canFormat && editable, editReason, [!format.Underline])
                 edit("undo", "Undo", "Editing", editable && !!doc.canUndo && !source, "No document edit to undo")
                 edit("redo", "Redo", "Editing", editable && !!doc.canRedo && !source, "No document edit to redo")
+                add("workbookData", "Workbook data", "Spreadsheets", workbook && editable, "Edit a workbook",
+                    function() { withCommittedCell(function() {
+                        pageStack.push(workbookDataPage, {revealSelection:function() { page.findingCellComment = true }})
+                    }) })
                 add("function", "Insert spreadsheet function", "Spreadsheets", sheet && editable, "Edit a spreadsheet", insertFunction)
                 edit("copyWorksheet", "Copy cell range", "Spreadsheets", sheet && editable, "Edit a spreadsheet")
                 edit("selectSheet", "Select all cells", "Spreadsheets", sheet && editable, "Edit a spreadsheet")
@@ -676,27 +681,50 @@ ApplicationWindow {
                 formulaBar.focusEditor()
             }
 
-            function endCell() {
+            function endCell(keepKeyboard) {
                 cellEditing = false
                 cellCommitPending = false
+                keepCellKeyboard = false
                 afterCellCommit = null
-                formulaBar.endEntry()
+                if (!keepKeyboard)
+                    formulaBar.endEntry()
                 formulaBar.replaceValue(cellText)
             }
 
-            function commitCell(next) {
+            function commitCell(next, keepKeyboard) {
                 if (cellCommitPending || office.busy)
                     return
                 Qt.inputMethod.commit()
                 if (formulaBar.value === cellOriginal) {
-                    endCell()
+                    endCell(keepKeyboard)
                     if (next)
                         next()
                     return
                 }
                 afterCellCommit = next || null
+                keepCellKeyboard = !!keepKeyboard
                 cellCommitPending = true
                 office.edit("cell", [formulaBar.value, cellColumn, cellRow, cellSheet])
+            }
+
+            function commitAndAdvance() {
+                var column = cellColumn
+                var nextRow = cellRow + 1
+                var ownerSheet = cellSheet
+                commitCell(function() {
+                    // Formula references can be picked on a different sheet.
+                    // Read the geometry after the editor returns to the owner.
+                    var rows = doc.rowEdges || []
+                    var cols = doc.columnEdges || []
+                    while (nextRow + 1 < rows.length && rows[nextRow] === rows[nextRow + 1])
+                        nextRow++
+                    if (doc.activeSheet !== ownerSheet || nextRow >= rows.length - 1 || column < 0 || column >= cols.length - 1) {
+                        formulaBar.endEntry()
+                        return
+                    }
+                    canvas.revealCell(cols[column], rows[nextRow], cols[column + 1], rows[nextRow + 1])
+                    selectCell(column, nextRow, true)
+                }, true)
             }
 
             function setContinuous(value) {
@@ -1466,7 +1494,7 @@ ApplicationWindow {
                         page.cellCommitPending = false
                         if (!error) {
                             var continuation = page.afterCellCommit
-                            page.endCell()
+                            page.endCell(page.keepCellKeyboard)
                             if (continuation)
                                 continuation()
                         } else {
@@ -1476,6 +1504,8 @@ ApplicationWindow {
                         page.startCellAfterSelection = false
                         if (!error)
                             page.startCell()
+                        else
+                            formulaBar.endEntry()
                     } else if (page.applyingEdit) {
                         var next = page.afterNoteApply
                         page.applyingEdit = false
@@ -1591,6 +1621,7 @@ ApplicationWindow {
             Component { id: formatPage; FormatPage {} }
             Component { id: objectCommandPage; ObjectTools { slideIndex: page.slide ? page.pageIndex : -1; drawConnector: page.beginConnector } }
             Component { id: commandSearch; CommandSearch {} }
+            Component { id: workbookDataPage; WorkbookDataPage {} }
             Component {
                 id: picturePicker
                 FilePickerPage {
@@ -1606,6 +1637,7 @@ ApplicationWindow {
                 id: toolsPage
                 ToolsPage {
                     pageIndex: page.pageIndex
+                    revealWorkbookSelection: function() { page.findingCellComment = true }
                     ribbonTab: page.wordRibbonOpen ? wordRibbon.currentTab : ""
                     findDocument: page.showReadingSearch
                     changeReflow: function() {
@@ -1721,10 +1753,22 @@ ApplicationWindow {
                         anchors.top: groupFilter.bottom
                         anchors.bottom: parent.bottom
                         clip: true
-                        model: functionPicker.catalogue.filter(function(item) {
-                            var matches = !findFunction.text || item.name.toLowerCase().indexOf(findFunction.text.toLowerCase()) >= 0
-                            return matches && (!functionPicker.category || functionPicker.category === item.group)
-                        })
+                        model: {
+                            var query = findFunction.text.trim().toUpperCase()
+                            var common = ["SUM", "AVERAGE", "COUNT", "MIN", "MAX", "IF", "ROUND", "TODAY"]
+                            return functionPicker.catalogue.filter(function(item) {
+                                return item.name.indexOf(query) >= 0
+                                    && (!functionPicker.category || functionPicker.category === item.group)
+                            }).sort(function(a, b) {
+                                var rank = function(item) {
+                                    if (query)
+                                        return item.name.indexOf(query) === 0 ? 0 : 1
+                                    var index = common.indexOf(item.name)
+                                    return index < 0 ? common.length : index
+                                }
+                                return rank(a) - rank(b) || a.name.localeCompare(b.name)
+                            })
+                        }
                         delegate: ToolRow {
                             readonly property string functionName: modelData.name
                             title: functionName
@@ -2247,6 +2291,10 @@ ApplicationWindow {
                     working: office.busy
                     onBegin: page.startCell()
                     onAccept: page.commitCell()
+                    canUndo: !!page.doc.canUndo
+                    onAdvance: page.commitAndAdvance()
+                    onUndo: page.withCommittedCell(function() { office.edit("undo", []) })
+                    onClear: page.withCommittedCell(function() { office.edit("clearCells", []) })
                     onCancel: page.endCell()
                     onFunctions: page.insertFunction()
                     onFormulaChanged: if (formula && !availableFunctions.length) office.input("functions", [])
@@ -2807,6 +2855,14 @@ ApplicationWindow {
                         enabled: !office.busy
                         onClicked: pageStack.push(sheetPicker)
                     }
+                }
+
+                SlideFilmstrip {
+                    width: parent.width
+                    visible: page.opened && page.slide && !page.composing
+                    slides: page.doc.slides || []
+                    currentIndex: page.pageIndex
+                    onSelected: page.movePage(index)
                 }
 
                 Row {

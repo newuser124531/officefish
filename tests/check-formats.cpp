@@ -42,6 +42,26 @@ QByteArray read(const QString &path)
     return file.readAll();
 }
 
+QByteArray flatOfficeFixture(const QString &format)
+{
+    const QByteArray family = format == "fods" ? "spreadsheet" : format == "fodp" ? "presentation" : "text";
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+           "<office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+           "office:mimetype=\"application/vnd.oasis.opendocument." + family + "\">"
+           "<office:body><office:" + family + "/></office:body></office:document>\n";
+}
+
+QByteArray binaryWorkbookFixture()
+{
+    // Container with the two identifying members. Format detection checks
+    // names, while the native converter validates the actual workbook records.
+    return QByteArray::fromBase64(
+        "UEsDBBQAAAAAAB2zl10AAAAAAAAAAAAAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAwQUAAAAAAAds5ddAA"
+        "AAAAAAAAAAAAAADwAAAHhsL3dvcmtib29rLmJpblBLAQIUAxQAAAAAAB2zl10AAAAAAAAAAAAAAAATAAAAAAAA"
+        "AAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAAAHbOXXQAAAAAAAAAAAAAAAA8AAAAAAA"
+        "AAAAAAAIABMQAAAHhsL3dvcmtib29rLmJpblBLBQYAAAAAAgACAH4AAABeAAAAAAA=");
+}
+
 void checkPublication(const QDir &work)
 {
     const QString target = work.filePath("document.txt");
@@ -239,6 +259,10 @@ int main(int argc, char **argv)
             const QString path = work.filePath(QStringLiteral("%1.%2").arg(++number, 3, 10, QChar('0')).arg(suffix.toUpper()));
             if (binaryFixtures.contains(format.id))
                 write(path, read(root.filePath(binaryFixtures.value(format.id))));
+            else if (format.id == "xlsb")
+                write(path, binaryWorkbookFixture());
+            else if (format.id == "fodt" || format.id == "fods" || format.id == "fodp")
+                write(path, flatOfficeFixture(format.id));
             else if (format.id == "rtf")
                 write(path, "{\\rtf1\\ansi Fixture}");
             else
@@ -270,6 +294,17 @@ int main(int argc, char **argv)
                 require(!format.save.isEmpty() && !format.label.isEmpty(), path);
         }
     }
+
+    const QString flat = work.filePath("mislabelled.fodt");
+    QString flatError;
+    write(flat, flatOfficeFixture("fods"));
+    require(!detectFormat(flat, &flatError).valid() && flatError.contains("matching"),
+            "A flat ODF suffix cannot stand in for the document family.");
+
+    const QString binaryWorkbook = work.filePath("binary.xlsx");
+    write(binaryWorkbook, binaryWorkbookFixture());
+    require(detectFormat(binaryWorkbook, &flatError).id == "xlsb"
+            && formatForSuffix("xlsb").requiresCopy(), "Detect binary workbooks and preserve the original.");
 
     const QString disguised = work.filePath("report.txt");
     write(disguised, read(root.filePath(binaryFixtures.value("docx"))));

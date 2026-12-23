@@ -1,4 +1,7 @@
 #include "office.h"
+#include "openattempt.h"
+
+#include <QDateTime>
 #include "documentworker.h"
 #include "recovery.h"
 #include "localfile.h"
@@ -80,12 +83,14 @@ void FrameProvider::removeFrame(const QString &id)
 Office::Office(FrameProvider *provider, QObject *parent)
     : QObject(parent), provider_(provider), worker_(new DocumentWorker)
 {
+    interruptedOpen_ = OpenAttempt::recover();
     const QString preferences = recentSettingsFile();
     if (!preferences.isEmpty()) {
         QSettings settings(preferences, QSettings::IniFormat);
         const QString key = QStringLiteral("recentFiles");
         recentPaths_ = (settings.contains(key) ? settings.value(key) : QSettings().value(key)).toStringList().mid(0, 16);
         recentPaths_.removeDuplicates();
+        recentTimes_ = settings.value(QStringLiteral("recentTimes")).toMap();
         if (!settings.contains(key) && !recentPaths_.isEmpty())
             persistRecentFiles();
     }
@@ -168,16 +173,34 @@ Office::Office(FrameProvider *provider, QObject *parent)
             resetTiles();
         if (newFile && !state.isEmpty() && !state.value("example").toBool())
             rememberFile(state.value("path").toString());
-        if (changedSession) {
+        const auto previewKey = [](const QVariantMap &document) {
+            return document.value("details").toMap().value("previewRevision");
+        };
+        const bool resetPreviews = changedSession || previewKey(state) != previewKey(document_);
+        const auto dirty = state.value("dirtyPreviewPages").toStringList();
+        bool previewsChanged = resetPreviews;
+        if (changedSession)
             lastFrameMilliseconds_ = -1;
+        if (resetPreviews) {
             for (const auto &frame : thumbnails_)
                 provider_->removeFrame(frame.toString());
             thumbnails_.clear();
             thumbnailOrder_.clear();
             thumbnailPending_.clear();
-            emit thumbnailsChanged();
+        } else if (!dirty.isEmpty()) {
+            for (const QString &page : dirty) {
+                auto frame = thumbnails_.find(page);
+                if (frame == thumbnails_.end())
+                    continue;
+                provider_->removeFrame(frame.value().toString());
+                thumbnails_.erase(frame);
+                thumbnailOrder_.removeAll(page.toInt());
+                previewsChanged = true;
+            }
         }
         document_ = state;
+        if (previewsChanged)
+            emit thumbnailsChanged();
         if (changedSession && !state.isEmpty()) {
             const QString settingsPath = recentSettingsFile();
             const QString path = state.value("path").toString();
@@ -272,7 +295,8 @@ QVariantList Office::recentFiles() const
     files.reserve(recentPaths_.size());
     for (const QString &path : recentPaths_) {
         const QFileInfo info(path);
-        files.append(QVariantMap{{"name", info.fileName()}, {"path", path}, {"folder", info.absolutePath()}});
+        files.append(QVariantMap{{"name", info.fileName()}, {"path", path}, {"folder", info.absolutePath()},
+            {"missing", !info.isFile()}, {"opened", recentTimes_.value(path)}});
     }
     return files;
 }
@@ -318,6 +342,7 @@ void Office::rememberFile(const QString &path)
 {
     recentPaths_.removeAll(path);
     recentPaths_.prepend(path);
+    recentTimes_.insert(path, QDateTime::currentDateTime());
     recentPaths_ = recentPaths_.mid(0, 16);
     persistRecentFiles();
     emit recentFilesChanged();
@@ -337,6 +362,13 @@ void Office::persistRecentFiles()
         return;
     QSettings settings(file, QSettings::IniFormat);
     settings.setValue(QStringLiteral("recentFiles"), recentPaths_);
+    QVariantMap retained;
+    for (const QString &path : recentPaths_) {
+        if (recentTimes_.contains(path))
+            retained.insert(path, recentTimes_.value(path));
+    }
+    recentTimes_.swap(retained);
+    settings.setValue(QStringLiteral("recentTimes"), recentTimes_);
     settings.sync();
 }
 

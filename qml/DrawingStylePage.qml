@@ -23,6 +23,7 @@ Page {
             choose:function(value) { styles.edit(command, command === "setShapeOutline" ? [value, 0.35, 0] : [value]) }})
     }
 
+    Component { id: moreFills; DrawingFillPage {} }
     Component { id: choices; ChoicePage {} }
     Component { id: colours; ColourPage {} }
     Component { id: measurement; MeasurementDialog {} }
@@ -35,6 +36,11 @@ Page {
             width: parent.width
             PageHeader { title: "Object style and order" }
             ToolRow { title: "Fill colour"; enabled: styles.hasObject; onClicked: styles.colour(title, "setShapeFill") }
+            ToolRow {
+                title: "More fill options"
+                enabled: styles.hasObject && !styles.pdf
+                onClicked: pageStack.push(moreFills, {applyFill:function(fill) { styles.edit("setFill", ["shape", fill]) }})
+            }
             ToolRow { title: "Outline colour"; enabled: styles.hasObject; onClicked: styles.colour(title, "setShapeOutline") }
             ToolRow {
                 title: "Fill opacity"
@@ -59,6 +65,11 @@ Page {
                 onClicked: styles.menu(title, [
                     {label:"Horizontal", value:1}, {label:"Rotate down", value:3}, {label:"Rotate up", value:4}
                 ], "setTextVert")
+            }
+            ToolRow {
+                title: "Group or ungroup"
+                enabled: styles.hasObject && !styles.pdf
+                onClicked: styles.menu(title, [{label:"Group", value:true}, {label:"Ungroup", value:false}], "group")
             }
             ToolRow {
                 title: "Drawing order"

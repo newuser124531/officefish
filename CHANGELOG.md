@@ -1,5 +1,25 @@
 # OfficeFish version history
 
+## 0.2.16
+
+- RPM revision 2 recognises Office 2010 data-validation elements in the
+  saved XLSX smoke test and reports which workbook assertion fails.
+- Edit tables and insert symbols in presentations. Use the slide filmstrip,
+  visual layout and design galleries, slide backgrounds, and theme colours.
+- Set fade, push, and wipe transitions and automatic slide advance. Preview the
+  next slide beside speaker notes in presentation mode.
+- Press Enter to commit and continue in the next visible row. Find common
+  functions first and use Clear and Undo beside the formula bar.
+- Sort a range by two columns, filter data, group rows and columns, apply
+  validation and conditional formatting presets, manage named ranges, and
+  create structured tables and basic pivot tables.
+- Set chart styles, labels, gridlines, legends, and axes. Set object fill, order,
+  and grouping, and use the installed SmartArt catalogue from slides and sheets.
+- Import XLSB and flat OpenDocument documents as editable standard-format copies.
+  Register the multipage DjVu MIME alias with the native file chooser.
+- Show recent-file dates, missing files, and interrupted opens in the library.
+  Isolate converter jobs with a device-relative memory budget and parent-exit cleanup.
+
 ## 0.2.15
 
 - Open the contextual Word ribbon beside the document in landscape and below

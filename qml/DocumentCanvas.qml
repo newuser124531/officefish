@@ -324,6 +324,18 @@ PinchArea {
         schedule()
     }
 
+    function revealCell(left, top, right, bottom) {
+        var paper = layout.pages[0]
+        if (!sheet || !paper)
+            return
+        var x = paper.x + left * paper.scale, y = paper.y + top * paper.scale
+        var endX = paper.x + right * paper.scale, endY = paper.y + bottom * paper.scale
+        if ((x >= frozenWidth && x < viewArea.contentX + frozenWidth)
+                || (y >= frozenHeight && y < viewArea.contentY + frozenHeight)
+                || endX > viewArea.contentX + viewArea.width || endY > viewArea.contentY + viewArea.height)
+            goToPoint(0, left, top)
+    }
+
     function caretRect(cursor) {
         if (!cursor || cursor.page === undefined)
             return Qt.rect(0, 0, 1, Theme.fontSizeSmall)

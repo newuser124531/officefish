@@ -40,6 +40,7 @@ class Office final : public QObject
     Q_PROPERTY(QVariantMap tiles READ tiles NOTIFY tilesChanged)
     Q_PROPERTY(QVariantMap thumbnails READ thumbnails NOTIFY thumbnailsChanged)
     Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
+    Q_PROPERTY(QString interruptedOpen READ interruptedOpen CONSTANT)
     Q_PROPERTY(QVariantList recoveryFiles READ recoveryFiles NOTIFY recoveryFilesChanged)
     Q_PROPERTY(bool clipboardTextAvailable READ clipboardTextAvailable NOTIFY clipboardChanged)
     Q_PROPERTY(bool worksheetClipboardAvailable READ worksheetClipboardAvailable NOTIFY clipboardChanged)
@@ -56,6 +57,7 @@ public:
     QVariantMap tiles() const { return tiles_; }
     QVariantMap thumbnails() const { return thumbnails_; }
     QVariantList recentFiles() const;
+    QString interruptedOpen() const { return interruptedOpen_; }
     QVariantList recoveryFiles() const;
     bool clipboardTextAvailable() const;
     bool worksheetClipboardAvailable() const;
@@ -176,5 +178,7 @@ private:
     QQueue<int> thumbnailOrder_;
     QSet<int> thumbnailPending_;
     QStringList recentPaths_;
+    QVariantMap recentTimes_;
+    QString interruptedOpen_;
     QVariantMap openingOptions_;
 };

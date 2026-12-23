@@ -36,4 +36,8 @@ pptm	slide	0	pptx	Macro-enabled PowerPoint presentation	pptm	application/vnd.ms-
 ppsx	slide	0	pptx	PowerPoint show	ppsx	application/vnd.openxmlformats-officedocument.presentationml.slideshow	pdf,png,pptx,odp,txt,handout
 otp	slide	0	odp	OpenDocument presentation template	otp	application/vnd.oasis.opendocument.presentation-template	pdf,png,pptx,odp,txt,handout
 xps	drawing	0		XPS document	xps,oxps	application/vnd.ms-xpsdocument;application/oxps	pdf,png
-djvu	drawing	0		DjVu document	djvu,djv	image/vnd.djvu;image/x-djvu	pdf,png
+fodt	word	0	odt	Flat OpenDocument text	fodt	application/vnd.oasis.opendocument.text-flat-xml	pdf,png,docx,odt,rtf,txt
+fods	sheet	0	ods	Flat OpenDocument spreadsheet	fods	application/vnd.oasis.opendocument.spreadsheet-flat-xml	pdf,png,xlsx,ods,csv,tsv
+fodp	slide	0	odp	Flat OpenDocument presentation	fodp	application/vnd.oasis.opendocument.presentation-flat-xml	pdf,png,pptx,odp,txt,handout
+xlsb	sheet	0	xlsx	Excel binary workbook	xlsb	application/vnd.ms-excel.sheet.binary.macroenabled.12	pdf,png,xlsx,ods,csv,tsv
+djvu	drawing	0		DjVu document	djvu,djv	image/vnd.djvu;image/vnd.djvu+multipage;image/x-djvu	pdf,png

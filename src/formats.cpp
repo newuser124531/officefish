@@ -86,6 +86,8 @@ ArchiveFormat zipFormat(QFile &file)
             office = "docx";
         else if (name == "xl/workbook.xml")
             office = "xlsx";
+        else if (name == "xl/workbook.bin")
+            office = "xlsb";
         else if (name == "ppt/presentation.xml")
             office = "pptx";
         else if (name == "content.xml")
@@ -181,6 +183,26 @@ FileFormat detectFormat(const QString &path, QString *error)
         return formatForSuffix("djvu");
     if (header.startsWith("{\\rtf"))
         return formatForSuffix("rtf");
+    if (named.id == "fodt" || named.id == "fods" || named.id == "fodp") {
+        QXmlStreamReader xml(header);
+        const auto token = [&xml] {
+            while (!xml.atEnd()) {
+                const auto next = xml.readNext();
+                if (next == QXmlStreamReader::DTD || next == QXmlStreamReader::StartElement)
+                    return next;
+            }
+            return QXmlStreamReader::Invalid;
+        }();
+        const auto ns = QStringLiteral("urn:oasis:names:tc:opendocument:xmlns:office:1.0");
+        if (token == QXmlStreamReader::StartElement && xml.namespaceUri() == ns && xml.name() == "document") {
+            const QString family = named.id == "fods" ? "spreadsheet" : named.id == "fodp" ? "presentation" : "text";
+            const QString mime = QStringLiteral("application/vnd.oasis.opendocument.") + family;
+            if (xml.attributes().value(ns, "mimetype") == mime)
+                return named;
+        }
+        *error = QStringLiteral("The file does not contain a matching flat OpenDocument root.");
+        return {};
+    }
     if (header.startsWith(QByteArrayLiteral("PK\x03\x04")) || header.startsWith(QByteArrayLiteral("PK\x05\x06"))) {
         const auto archive = zipFormat(file);
         const auto format = formatForSuffix(archive.id);
@@ -190,7 +212,7 @@ FileFormat detectFormat(const QString &path, QString *error)
         if (format.valid())
             return format;
         const bool officeArchive = reusableTemplateFormat(named.id) || officeVariants.contains(named.id)
-            || named.id == "ott" || named.id == "ots" || named.id == "otp";
+            || named.id == "xlsb" || named.id == "ott" || named.id == "ots" || named.id == "otp";
         if (officeArchive && archive.needsConverter)
             return named;
         *error = archive.hasDirectory || archive.needsConverter

@@ -4,6 +4,7 @@ import Sailfish.Pickers 1.0
 
 Page {
     id: home
+    property bool openNoticeDismissed: false
     allowedOrientations: Orientation.All
     signal documentChosen(string path, var options)
 
@@ -135,6 +136,21 @@ Page {
         header: Column {
             width: launcher.width
             PageHeader { title: "OfficeFish" }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                visible: !!office.interruptedOpen && !home.openNoticeDismissed
+                text: visible ? "OfficeFish stopped while opening %1.".arg(office.interruptedOpen) : ""
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.highlightColor
+                font.pixelSize: Theme.fontSizeSmall
+            }
+            ToolRow {
+                title: "Dismiss"
+                visible: !!office.interruptedOpen && !home.openNoticeDismissed
+                onClicked: home.openNoticeDismissed = true
+            }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTranslate("OfficeFish", "Open file")
@@ -178,7 +194,8 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: modelData.folder
+                    text: modelData.missing ? "File not found"
+                        : modelData.opened ? Format.formatDate(modelData.opened, Formatter.TimepointRelative) : modelData.folder
                     textFormat: Text.PlainText
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryColor

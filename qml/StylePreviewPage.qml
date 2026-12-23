@@ -6,9 +6,12 @@ Page {
     allowedOrientations: Orientation.All
     property bool cells: false
     property bool allowDefault: false
-    readonly property var styles: (office.document.details || {}).stylePreviews || []
+    property string previewKind: cells ? "cellStyles" : "tableStyles"
+    property string heading: cells ? "Cell styles" : "Table styles"
+    readonly property var details: office.document.details || ({})
+    readonly property var styles: details.previewKind === previewKind ? details.stylePreviews || [] : []
     signal selectedStyle(string name, string styleId)
-    Component.onCompleted: office.edit("stylePreviews", [])
+    Component.onCompleted: office.edit("stylePreviews", [previewKind])
 
     function choose(name, styleId) {
         pageStack.pop()
@@ -21,7 +24,7 @@ Page {
         model: picker.styles
         header: Column {
             width: parent.width
-            PageHeader { title: picker.cells ? "Cell styles" : "Table styles" }
+            PageHeader { title: picker.heading }
             ToolRow {
                 title: "Use document default"
                 visible: picker.allowDefault
@@ -38,6 +41,7 @@ Page {
             Accessible.name: modelData.name
             onClicked: picker.choose(modelData.name, modelData.id)
             Component.onCompleted: office.requestThumbnail(tile)
+            onFrameChanged: if (!frame && visible) office.requestThumbnail(tile)
             Image {
                 id: sample
                 anchors.left: parent.left

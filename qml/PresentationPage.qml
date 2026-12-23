@@ -18,10 +18,63 @@ Page {
     readonly property real topInset: !isLandscape && Screen.hasCutouts ? Screen.topCutout.height : 0
     property double startedAt: Date.now()
     property int elapsed: 0
+    readonly property var transition: slide.transition || ({})
+    readonly property var nextTile: office.thumbnails[slides[position + 1]] || ""
+    property var previousFrame: null
+    property int renderedSlide: -1
+    property real progress: 1
+    readonly property string frame: tile.id || ""
+    readonly property bool swipeAdvance: transition.onClick !== false
+    readonly property bool horizontalTransition: transition.option !== 3 && transition.option !== 5
+    readonly property real side: transition.option === 4 || transition.option === 5 ? 1 : -1
 
     function move(position) {
-        if (slides.length)
-            presenter.position = Math.min(slides.length - 1, Math.max(0, position))
+        if (!slides.length)
+            return
+        var target = Math.min(slides.length - 1, Math.max(0, position))
+        if (target === presenter.position)
+            return
+        animation.stop()
+        previousFrame = tile.id && target > presenter.position ? {
+            id:tile.id, page:slideIndex, key:tileKey, size:tile.size, area:tile.area
+        } : null
+        progress = previousFrame ? 0 : 1
+        presenter.position = target
+    }
+
+    function requestNextPreview() {
+        if (position + 1 < slides.length)
+            office.requestThumbnail(slides[position + 1])
+    }
+
+    onFrameChanged: {
+        if (!frame || renderedSlide === slideIndex)
+            return
+        renderedSlide = slideIndex
+        if (previousFrame && transition.type >= 1 && transition.type <= 3 && transition.duration > 0) {
+            animation.duration = Math.min(transition.duration, 10000)
+            animation.restart()
+        } else {
+            progress = 1
+            previousFrame = null
+        }
+    }
+
+    NumberAnimation {
+        id: animation
+        target: presenter
+        property: "progress"
+        from: 0
+        to: 1
+        onStopped: if (presenter.progress >= 1) presenter.previousFrame = null
+    }
+
+    Timer {
+        interval: Math.max(250, Math.min(3600000, presenter.transition.afterDuration || 0))
+        running: presenter.status === PageStatus.Active && Qt.application.active && presenter.transition.after
+            && presenter.renderedSlide === presenter.slideIndex && !animation.running
+            && presenter.position + 1 < presenter.slides.length
+        onTriggered: presenter.move(presenter.position + 1)
     }
 
     function requestFrame() {
@@ -34,8 +87,11 @@ Page {
         var height = Math.max(1, Math.floor(pageSize.height * scale))
         frameDelayed = false
         renderWait.restart()
-        office.requestTiles([{page: slideIndex, key: tileKey, size: Qt.size(width, height),
-                              area: Qt.rect(0, 0, width, height)}])
+        var tiles = [{page:slideIndex, key:tileKey, size:Qt.size(width, height), area:Qt.rect(0, 0, width, height)}]
+        if (previousFrame)
+            tiles.push(previousFrame)
+        office.requestTiles(tiles)
+        requestNextPreview()
     }
 
     function elapsedLabel() {
@@ -86,11 +142,36 @@ Page {
         anchors.bottom: presenter.showNotes ? notes.top : parent.bottom
         onWidthChanged: draw.restart()
         onHeightChanged: draw.restart()
+        clip: true
         Image {
-            anchors.fill: parent
+            width: parent.width
+            height: parent.height
+            x: presenter.transition.type === 2 && presenter.horizontalTransition ? -presenter.side * width * presenter.progress : 0
+            y: presenter.transition.type === 2 && !presenter.horizontalTransition ? -presenter.side * height * presenter.progress : 0
             fillMode: Image.PreserveAspectFit
             cache: false
-            source: presenter.tile.id ? "image://officefish/" + presenter.tile.id : ""
+            source: presenter.previousFrame ? "image://officefish/" + presenter.previousFrame.id : ""
+        }
+        Item {
+            id: reveal
+            readonly property bool wipe: presenter.transition.type === 3 && !!presenter.previousFrame
+            x: wipe && presenter.horizontalTransition && presenter.side > 0 ? screen.width - width : 0
+            y: wipe && !presenter.horizontalTransition && presenter.side > 0 ? screen.height - height : 0
+            width: screen.width * (wipe && presenter.horizontalTransition ? presenter.progress : 1)
+            height: screen.height * (wipe && !presenter.horizontalTransition ? presenter.progress : 1)
+            clip: wipe
+            Image {
+                width: screen.width
+                height: screen.height
+                x: presenter.transition.type === 2 && presenter.horizontalTransition
+                    ? presenter.side * width * (1 - presenter.progress) : -reveal.x
+                y: presenter.transition.type === 2 && !presenter.horizontalTransition
+                    ? presenter.side * height * (1 - presenter.progress) : -reveal.y
+                opacity: presenter.transition.type === 1 ? presenter.progress : 1
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                source: presenter.frame ? "image://officefish/" + presenter.frame : ""
+            }
         }
         Text {
             anchors.centerIn: parent
@@ -107,8 +188,10 @@ Page {
             onPressed: { pressX = mouse.x; pressY = mouse.y }
             onReleased: {
                 var distance = mouse.x - pressX
-                if (Math.abs(distance) >= Theme.itemSizeSmall && Math.abs(distance) > Math.abs(mouse.y - pressY))
-                    presenter.move(presenter.position + (distance < 0 ? 1 : -1))
+                if (Math.abs(distance) >= Theme.itemSizeSmall && Math.abs(distance) > Math.abs(mouse.y - pressY)) {
+                    if (distance > 0 || presenter.swipeAdvance)
+                        presenter.move(presenter.position + (distance < 0 ? 1 : -1))
+                }
                 else if (Math.abs(distance) < Theme.paddingLarge && Math.abs(mouse.y - pressY) < Theme.paddingLarge) {
                     if (presenter.frameDelayed && !presenter.tile.id)
                         draw.restart()
@@ -134,13 +217,26 @@ Page {
             id: note
             x: Theme.horizontalPageMargin
             y: Theme.paddingMedium
-            width: notes.width - 2 * x
+            width: notes.width - 2 * x - (nextPreview.visible ? nextPreview.width + Theme.paddingMedium : 0)
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             color: "white"
             font.pixelSize: Theme.fontSizeSmall
             text: presenter.slide.notes || "No speaker notes"
             onTextChanged: notes.contentY = 0
+        }
+        Image {
+            id: nextPreview
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.horizontalPageMargin
+            anchors.top: parent.top
+            width: notes.width * 0.30
+            height: notes.height
+            source: presenter.nextTile ? "image://officefish/" + presenter.nextTile : ""
+            visible: !!presenter.nextTile
+            fillMode: Image.PreserveAspectFit
+            cache: false
+            Accessible.name: "Next slide preview"
         }
         VerticalScrollDecorator {}
     }

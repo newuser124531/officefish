@@ -3,6 +3,48 @@
 #include <QElapsedTimer>
 #include <QProcess>
 
+#ifdef Q_OS_LINUX
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/sysinfo.h>
+#include <unistd.h>
+#endif
+
+namespace {
+class ConverterChild final : public QProcess
+{
+#ifdef Q_OS_LINUX
+public:
+    ConverterChild() : parentPid_(::getpid())
+    {
+        struct sysinfo info {};
+        if (::sysinfo(&info) == 0) {
+            const quint64 ram = quint64(info.totalram) * info.mem_unit;
+            budget_ = rlim_t(ram - ram / 4);
+        }
+    }
+
+protected:
+    void setupChildProcess() override
+    {
+        // Only async-signal-safe system calls here, after fork and before exec.
+        if (::prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && ::getppid() != parentPid_)
+            ::_exit(125);
+        struct rlimit limits {};
+        if (budget_ > 0 && ::getrlimit(RLIMIT_AS, &limits) == 0 && limits.rlim_cur > budget_) {
+            limits.rlim_cur = budget_;
+            ::setrlimit(RLIMIT_AS, &limits);
+        }
+    }
+
+private:
+    pid_t parentPid_;
+    rlim_t budget_ = 0;
+#endif
+};
+}
+
 void ConversionProcess::begin()
 {
     cancelled_ = false;
@@ -19,7 +61,7 @@ int ConversionProcess::run(const QString &program, const QStringList &arguments,
         return -1;
     }
 
-    QProcess process;
+    ConverterChild process;
     process.setWorkingDirectory(directory);
     process.setStandardOutputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());

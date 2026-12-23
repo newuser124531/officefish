@@ -8,6 +8,7 @@ Item {
     property bool entering: false
     property bool editable: true
     property bool working: false
+    property bool canUndo: false
     property var availableFunctions: []
     property alias value: field.text
     readonly property bool formula: entering && /^\s*=/.test(field.text)
@@ -37,6 +38,9 @@ Item {
 
     signal begin()
     signal accept()
+    signal advance()
+    signal clear()
+    signal undo()
     signal cancel()
     signal functions()
 
@@ -165,8 +169,9 @@ Item {
             }
             EnterKey.enabled: bar.entering && !bar.working
             EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-            EnterKey.onClicked: bar.accept()
-            Keys.onReturnPressed: if (bar.entering && !bar.working) bar.accept()
+            EnterKey.onClicked: bar.advance()
+            Keys.onReturnPressed: if (bar.entering && !bar.working) bar.advance()
+            Keys.onEnterPressed: if (bar.entering && !bar.working) bar.advance()
             Keys.onEscapePressed: if (bar.entering && !bar.working) bar.cancel()
         }
     }
@@ -181,7 +186,7 @@ Item {
 
     CompactButton {
         id: quickFunctions
-        anchors.right: confirm.visible ? confirm.left : parent.right
+        anchors.right: confirm.visible ? confirm.left : clearCell.visible ? clearCell.left : parent.right
         anchors.verticalCenter: barBackground.verticalCenter
         width: Theme.itemSizeExtraSmall
         visible: bar.editable
@@ -200,6 +205,29 @@ Item {
         text: "✓"
         Accessible.name: "Commit cell"
         onClicked: bar.accept()
+    }
+
+    CompactButton {
+        id: clearCell
+        anchors.right: undoCell.visible ? undoCell.left : parent.right
+        anchors.verticalCenter: barBackground.verticalCenter
+        width: Theme.itemSizeExtraSmall
+        visible: bar.editable && !bar.entering
+        enabled: !bar.working
+        text: "×"
+        Accessible.name: "Clear selected cells"
+        onClicked: bar.clear()
+    }
+    CompactButton {
+        id: undoCell
+        anchors.right: parent.right
+        anchors.verticalCenter: barBackground.verticalCenter
+        width: Theme.itemSizeExtraSmall
+        visible: bar.editable && !bar.entering && bar.canUndo
+        enabled: !bar.working
+        text: "↶"
+        Accessible.name: "Undo cell change"
+        onClicked: bar.undo()
     }
 
     SilicaListView {

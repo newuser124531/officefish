@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=037a12230fcca757948dacfa013df0d9ad6640aa
+base=f2ed477e494329893f64ad1d09d6a11d057d92fe
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,11 +79,11 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Adds a contextual Word ribbon and a PDF editing toolbar.
-Includes Word layout, paragraph, fonts, page numbers and RTF/TXT export.
-PDFs open in a native reader and can enter editing on the current page.
-Editing tools include visible text, signatures, ink, markup, forms, pictures,
-shapes and page organisation.
+Adds slide tables, symbols, visual layout previews, a slide filmstrip,
+background and theme-colour controls, and timed transitions.
+Adds spreadsheet sort, filters, validation, named ranges, structured
+tables, conditional formatting presets and basic pivot tables.
+Extends chart and drawing tools in spreadsheets and presentations.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)
@@ -95,12 +95,13 @@ lists the bundled dependencies. The release is for testing on the Jolla.
 NOTES
 
 if gh release view "$tag" --repo "$repo" --json isDraft --jq '.isDraft' > "$work/existing" 2>/dev/null; then
-    [[ $(cat "$work/existing") == true ]] || fail "$tag is already published. Existing release assets were preserved."
-    fail "A draft already exists for $tag. Inspect the draft before publishing."
+    [[ $(cat "$work/existing") == false ]] || fail "A draft already exists for $tag. Inspect the draft before publishing."
+    printf 'Checking the existing %s release and its assets.\n' "$tag"
+else
+    [[ $(gh api "repos/$repo" --jq .visibility) == public ]] || fail "Repository visibility changed."
+    gh release create "$tag" "$package" "$source_package" "$work/SHA256SUMS" \
+        --repo "$repo" --verify-tag --title "OfficeFish $version" --prerelease --latest=false --notes-file "$work/notes.md"
 fi
-[[ $(gh api "repos/$repo" --jq .visibility) == public ]] || fail "Repository visibility changed."
-gh release create "$tag" "$package" "$source_package" "$work/SHA256SUMS" \
-    --repo "$repo" --verify-tag --title "OfficeFish $version" --prerelease --latest=false --notes-file "$work/notes.md"
 
 # Check the tag API after propagation, then verify the exact bytes users install.
 verified=false

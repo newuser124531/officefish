@@ -196,6 +196,8 @@ if [[ ! -s "$installed_runtime/sdkjs/vendor/xregexp-all-min.js" ]]; then
     sed -i '\|./sdkjs/vendor/xregexp-all-min.js|d' "$installed_runtime/DoctRenderer.config"
 fi
 test -s "$installed_runtime/fonts/font_selection.bin"
+LD_LIBRARY_PATH="$installed_runtime" \
+    "$node_dir/bin/node" "$project/scripts/stage-slide-designs.cjs" "$installed_runtime"
 
 licence_stage="$rpm_top/licences"
 mkdir -p "$licence_stage"
@@ -213,6 +215,7 @@ tar -C "$cache/editors-engine" --exclude=.git -cf - . | tar -C "$engine_source" 
 git -C "$engine_source" apply "$project/packaging/patches/protected-documents.patch" \
     "$project/packaging/patches/editor-controls.patch" "$project/packaging/patches/pdf-controls.patch"
 git -C "$engine_source" apply "$project/packaging/patches/converter-process.patch" "$project/packaging/patches/pdf-page-layout.patch"
+git -C "$engine_source" apply "$project/packaging/patches/offline-tools.patch"
 cp "$project/packaging/harbour-officefish.spec" "$rpm_top/SPECS/"
 # Use the same source layout for a release ZIP or a Git checkout.
 tar -czf "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" -C "$project" \

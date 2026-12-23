@@ -335,6 +335,27 @@ JS
 check edited-deck.pptx reopen-edited-slides.js edited-deck.pdf | tee slide-reopen.log
 grep -Fq 'Slide edits reopened' slide-reopen.log
 
+# Native commands used by the slide and workbook panels.
+check slide-deck.pptx "$test_sources/slide-offline-tools.js" slide-offline.pptx | tee slide-offline.log
+grep -Fq 'Slide offline tools checked' slide-offline.log
+unzip -p slide-offline.pptx ppt/slides/slide1.xml > slide-offline.xml
+grep -q '<a:tbl[ >]' slide-offline.xml
+check source.xlsx "$test_sources/sheet-offline-tools.js" sheet-offline.xlsx | tee sheet-offline.log
+grep -Fq 'Workbook offline tools checked' sheet-offline.log
+unzip -p sheet-offline.xlsx xl/worksheets/sheet1.xml > sheet-offline.xml
+unzip -p sheet-offline.xlsx xl/workbook.xml > workbook-offline.xml
+# The converter writes the numeric rule as an Office 2010 extension.
+# Accept either serialisation of the individual rule, excluding the wrapper.
+if ! grep -Eq '<(x14:)?dataValidation([[:space:]]|>)' sheet-offline.xml; then
+    printf '%s\n' 'The validation rule is missing from the saved worksheet.' >&2
+    exit 1
+fi
+if ! grep -Fq 'name="TestAmounts"' workbook-offline.xml; then
+    printf '%s\n' 'The TestAmounts named range is missing from the saved workbook.' >&2
+    exit 1
+fi
+printf '%s\n' 'Saved worksheet validation and workbook name checked.'
+
 # Check missing, invalid and correct passwords on representative formats.
 password=officefish-fixture
 cp "$fixtures/protected.pdf" locked.pdf

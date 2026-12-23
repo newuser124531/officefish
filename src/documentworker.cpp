@@ -1,4 +1,5 @@
 #include "documentworker.h"
+#include "openattempt.h"
 #include "sourcefile.h"
 #include "formats.h"
 #include "delimited.h"
@@ -72,12 +73,21 @@ const QSet<QString> SheetEdits = {
     "selectRows", "selectColumns", "selectSheet", "insertSheetSide", "fillByDrag"
 };
 const QSet<QString> DrawingEdits = {
-    "setShapeFill", "setShapeOutline", "setShapeOpacity", "setShapeShadow", "setTextVert", "arrange"
+    "setShapeFill", "setShapeOutline", "setShapeOpacity", "setShapeShadow", "setTextVert",
+    "arrange", "group", "setChartStyle", "setChartLayout", "setChartAxis", "switchChartRowCol", "setChartPart"
 };
 const QSet<QString> CommentEdits = {"addComment", "editComment", "replyComment", "resolveComment", "deleteComment", "gotoComment"};
 const QSet<QString> SlideEdits = {
     "addSlide", "duplicateSlide", "moveSlide", "hideSlide", "deleteSlide", "setLayout", "setNotes",
-    "insertTextBox", "addSlideWithLayout"
+    "insertTextBox", "addSlideWithLayout", "setSlideSize", "setSlideBackground",
+    "setFill", "setColorScheme", "setTheme", "setOfficeFishTransition", "insertTable"
+};
+const QSet<QString> TableEdits = {"insertTable", "tableAction", "setTableStyle"};
+const QSet<QString> WorkbookDataEdits = {
+    "officeFishSort", "officeFishAutoFilter", "officeFishFilterValue", "officeFishDataValidation",
+    "officeFishDefineName", "officeFishRemoveName", "officeFishSelectName", "officeFishFormatTable",
+    "officeFishRemoveDuplicates", "officeFishConditionalRule", "officeFishClearConditionalRules",
+    "officeFishPivot", "officeFishRefreshPivot", "officeFishGroupAxis", "setGridlines", "setSheetPage"
 };
 const QSet<QString> SlideTextEdits = {"setBaseline", "setHighlight", "setLineSpacing", "setList",
     "setCaps", "setSmallCaps", "clearFormatting", "indent", "setParagraphSpacing"};
@@ -333,6 +343,7 @@ void DocumentWorker::open(const QString &path, const QVariantMap &options, const
         fail(QStringLiteral("The selected file was moved, deleted or cannot be read."));
         return;
     }
+    OpenAttempt attempt(QFileInfo(canonical).fileName());
     const auto importOptions = draft.valid() ? draft.options : options;
     const QString suffix = QFileInfo(canonical).suffix().toLower();
     const auto named = formatForSuffix(suffix);
@@ -358,6 +369,7 @@ void DocumentWorker::open(const QString &path, const QVariantMap &options, const
         return;
     }
 
+    attempt.record(workspace->path());
     auto source = detected.source() ? std::make_unique<SourceFile>() : nullptr;
     auto table = detected.delimited() ? std::make_unique<DelimitedFile>() : nullptr;
     QByteArray original;
@@ -909,6 +921,7 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
         {"commentsAvailable", supportsComments(session_->formatId)},
         {"formatting", formatting}, {"details", session_->tools},
         {"structure", state.value("structure")}, {"search", state.value("search")}, {"link", state.value("link")},
+        {"dirtyPreviewPages", QStringList(state.value("dirtyPages").toMap().keys())},
         {"canUndo", buttons.value("CanUndo").toBool()}, {"canRedo", buttons.value("CanRedo").toBool()}
     };
     redraw = redraw || state.value("layoutChanged").toBool()
@@ -1322,23 +1335,27 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         if (error.isEmpty())
             error = run(engine, command, args);
         redraw = true;
-    } else if (DrawingEdits.contains(command) && (session_->kind == "word" || session_->kind == "pdf")) {
+    } else if (DrawingEdits.contains(command) && !session_->delimited) {
         const auto selected = session_->kind == "pdf" ? session_->state.value("pdfDrawing").toBool()
             : !session_->state.value("drawings").toList().isEmpty();
         if (!selected) {
             fail(QStringLiteral("Select a drawing object first."));
             return;
         }
+        if (session_->kind == "pdf" && (command == "group" || command.startsWith("setChart") || command == "switchChartRowCol")) {
+            fail(QStringLiteral("This object command is unavailable for PDFs."));
+            return;
+        }
         error = run(engine, command, args);
         redraw = true;
-    } else if (command == "smartArtLayouts" && session_->kind == "word") {
+    } else if (command == "smartArtLayouts" && session_->kind != "pdf" && !session_->delimited) {
         QFile layouts(EngineDir + "/smartart-layouts.json");
         if (!layouts.open(QIODevice::ReadOnly)) {
             fail(QStringLiteral("The installed SmartArt catalogue is unavailable."));
             return;
         }
         session_->tools.insert("smartArt", QJsonDocument::fromJson(layouts.readAll()).array().toVariantList());
-    } else if (command == "insertWordSmartArt" && session_->kind == "word" && args.size() == 1) {
+    } else if (command == "insertOfficeFishSmartArt" && session_->kind != "pdf" && !session_->delimited && args.size() == 1) {
         const auto layouts = session_->tools.value("smartArt").toList();
         const int index = args.first().toInt();
         if (index < 0 || index >= layouts.size()) {
@@ -1346,11 +1363,36 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
             return;
         }
         const auto item = layouts.at(index).toMap();
-        error = run(engine, command, {item.value("type"), item.value("name")});
+        const QString type = item.value("type").toString();
+        static const QRegularExpression enumName(QStringLiteral("^[A-Za-z0-9_]+$"));
+        if (!enumName.match(type).hasMatch()) {
+            fail(QStringLiteral("The SmartArt layout has an invalid type."));
+            return;
+        }
+        bool valid = false;
+        const int shape = QString::fromStdString(engine.Execute(
+            (QStringLiteral("String(Asc.c_oAscSmartArtTypes.") + type + ")").toStdWString())).toInt(&valid);
+        if (!valid) {
+            fail(QStringLiteral("The editor does not support this SmartArt layout."));
+            return;
+        }
+        error = run(engine, "insertSmartArt", {shape, item.value("name")});
         redraw = true;
-    } else if ((command == "insertWordChart" || command == "changeWordChart")
-               && session_->kind == "word" && args.size() == 1) {
-        error = run(engine, "applyWordChart", {args.first(), command == "changeWordChart"});
+    } else if ((command == "insertOfficeFishChart" || command == "changeOfficeFishChart")
+               && session_->kind != "pdf" && !session_->delimited && args.size() == 1) {
+        const QString type = args.first().toString();
+        static const QRegularExpression enumName(QStringLiteral("^[A-Za-z0-9_]+$"));
+        if (enumName.match(type).hasMatch() && type != "unknown" && type != "comboCustom") {
+            bool valid = false;
+            const int chart = QString::fromStdString(engine.Execute(
+                (QStringLiteral("String(Asc.c_oAscChartTypeSettings.") + type + ")").toStdWString())).toInt(&valid);
+            if (valid)
+                error = run(engine, command == "changeOfficeFishChart" ? "setChartType" : "insertChart", {chart});
+            else
+                error = QStringLiteral("This chart type is unavailable.");
+        } else {
+            error = QStringLiteral("Choose a supported chart type.");
+        }
         redraw = true;
     } else if ((command == "insertShape" || command == "insertChartByName" || command == "changeChartByName"
                 || command == "setChartTitles" || command == "setChartRange")
@@ -1597,6 +1639,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         if (session_->kind == "word") {
             session_->tools.insert("styles", engineJson(engine, L"eoEngine.getStyles()").array().toVariantList());
             session_->tools.insert("documentFonts", engineJson(engine, L"eoEngine.getDocumentFonts()").array().toVariantList());
+        }
+        if (session_->kind == "word" || session_->kind == "slide" || session_->kind == "sheet") {
             const auto colours = engineJson(engine, L"eoEngine.getThemeColors()").object();
             session_->tools.insert("themeColours", colours.value("theme").toArray().toVariantList());
         }
@@ -1754,10 +1798,57 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         }
         error = run(engine, command, {args.first(), width, height, 1, args.at(3), args.at(4), args.at(5)});
         redraw = true;
-    } else if (command == "stylePreviews" && (session_->kind == "word" || (session_->kind == "sheet" && !session_->delimited))) {
-        if (!session_->tools.contains("stylePreviews"))
-            session_->tools.insert("stylePreviews", engineJson(engine,
-                session_->kind == "word" ? L"eoEngine.previews('tableStyles')" : L"eoEngine.previews('cellStyles')").array().toVariantList());
+    } else if (command == "stylePreviews" && session_->kind != "pdf" && !session_->delimited) {
+        const QString fallback = session_->kind == "sheet" ? "cellStyles" : "tableStyles";
+        const QString kind = args.value(0, fallback).toString();
+        if (kind == "themes" && session_->kind == "slide") {
+            if (!session_->tools.contains("slideDesignNames")) {
+                QFile catalogue(EngineDir + "/slide-designs.json");
+                if (!catalogue.open(QIODevice::ReadOnly)) {
+                    fail(QStringLiteral("The slide design catalogue is unavailable."));
+                    return;
+                }
+                const auto designs = QJsonDocument::fromJson(catalogue.readAll()).array().toVariantList();
+                if (designs.isEmpty()) {
+                    fail(QStringLiteral("The slide design catalogue is empty."));
+                    return;
+                }
+                error = run(engine, "setThemes", {QVariant(designs)});
+                if (!error.isEmpty()) {
+                    fail(error);
+                    return;
+                }
+                session_->tools.insert("slideDesignNames", designs);
+            }
+        }
+        if ((kind == "cellStyles" && session_->kind == "sheet")
+                || (kind == "tableStyles" && session_->kind != "sheet")
+                || ((kind == "layouts" || kind == "themes") && session_->kind == "slide") || kind == "chartStyles") {
+            const auto query = QStringLiteral("eoEngine.previews('%1')").arg(kind);
+            session_->tools.insert("stylePreviews", engineJson(engine, query.toStdWString().c_str()).array().toVariantList());
+            session_->tools.insert("previewKind", kind);
+            session_->tools.insert("previewRevision", QUuid::createUuid().toString());
+        } else {
+            error = QStringLiteral("This preview is unavailable in the current editor.");
+        }
+    } else if (command == "slideDesign" && session_->kind == "slide") {
+        session_->tools.insert("colourSchemes", engineJson(engine, L"eoEngine.getColorSchemes()").array().toVariantList());
+        session_->tools.insert("slideFill", engineJson(engine, L"eoEngine.getFill('slide')").object().toVariantMap());
+        session_->tools.insert("slideSize", engineJson(engine, L"eoEngine.getSlideSize()").object().toVariantMap());
+    } else if (command == "fillDetails" && session_->kind != "pdf" && !session_->delimited) {
+        session_->tools.insert("fillResources", engineJson(engine, L"eoEngine.getFillResources()").object().toVariantMap());
+    } else if (command == "setFill" && session_->kind != "pdf" && !session_->delimited
+               && args.size() == 2 && args.first() == "shape" && !session_->state.value("drawings").toList().isEmpty()) {
+        error = run(engine, command, args);
+        redraw = true;
+    } else if (command == "workbookData" && session_->kind == "sheet" && !session_->delimited) {
+        session_->tools.insert("workbookData", engineJson(engine, L"eoEngine.officeFishWorkbookData()").object().toVariantMap());
+    } else if (WorkbookDataEdits.contains(command) && session_->kind == "sheet" && !session_->delimited) {
+        error = run(engine, command, args);
+        session_->tools.insert("workbookData", engineJson(engine, L"eoEngine.officeFishWorkbookData()").object().toVariantMap());
+        if (command == "officeFishSelectName")
+            session_->geometry.clear();
+        redraw = true;
     } else if (command == "editHeaderFooter" && session_->kind == "word" && args.size() == 2) {
         const int index = args.first().toInt();
         if (index >= 0 && index < engine.GetPageCount()) {
@@ -1796,6 +1887,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                     parameters = {target, size.widthMm / 2, size.heightMm / 2};
                 }
                 error = run(engine, action, parameters);
+                if (action == "setSlideSize" || action == "setTheme")
+                    session_->pageSizes.clear();
                 session_->slides = engineJson(engine, L"eoEngine.getSlides()").array().toVariantList();
             }
         }
@@ -1828,7 +1921,7 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         redraw = true;
     } else if ((CommonEdits.contains(command) && session_->kind != "pdf")
                || (WordEdits.contains(command) && session_->kind == "word")
-               || (SlideTextEdits.contains(command) && session_->kind == "slide")
+               || ((SlideTextEdits.contains(command) || TableEdits.contains(command)) && session_->kind == "slide")
                || (SheetEdits.contains(command) && session_->kind == "sheet")) {
         if (session_->delimited && (command == "addSheet" || command == "deleteSheet" || command == "renameSheet")) {
             fail(QStringLiteral("Delimited files contain one table. Export to XLSX or ODS to manage sheets."));

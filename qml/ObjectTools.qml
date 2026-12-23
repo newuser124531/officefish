@@ -5,7 +5,6 @@ Page {
     id: tools
     allowedOrientations: Orientation.All
     readonly property var chart: office.document.chart || ({})
-    readonly property bool word: office.document.kind === "word"
     readonly property var smartArt: (office.document.details || {}).smartArt || []
     readonly property bool workbook: office.document.kind === "sheet"
     readonly property bool selectedChart: chart.type !== undefined
@@ -19,39 +18,34 @@ Page {
     }
 
     function chartType(command) {
-        if (word) {
-            var groups = [
-                ["Column", [["Column", "barNormal"], ["Stacked column", "barStacked"], ["100% stacked column", "barStackedPer"], ["3D column", "barNormal3d"]]],
-                ["Bar", [["Bar", "hBarNormal"], ["Stacked bar", "hBarStacked"], ["100% stacked bar", "hBarStackedPer"], ["3D bar", "hBarNormal3d"]]],
-                ["Line", [["Line", "lineNormal"], ["Line with markers", "lineNormalMarker"], ["Stacked line", "lineStacked"], ["100% stacked line", "lineStackedPer"]]],
-                ["Area", [["Area", "areaNormal"], ["Stacked area", "areaStacked"], ["100% stacked area", "areaStackedPer"]]],
-                ["Circular", [["Pie", "pie"], ["3D pie", "pie3d"], ["Doughnut", "doughnut"], ["Radar", "radar"], ["Filled radar", "radarFilled"]]],
-                ["Scatter", [["Scatter", "scatter"], ["Straight lines", "scatterLineMarker"], ["Smooth lines", "scatterSmoothMarker"]]],
-                ["Combination", [["Column and line", "comboBarLine"], ["Column and line, secondary axis", "comboBarLineSecondary"], ["Area and bar", "comboAreaBar"]]]
-            ]
-            var choices = []
-            groups.forEach(function(group) {
-                group[1].forEach(function(chart) {
-                    choices.push({label:chart[0], value:chart[1], group:group[0]})
-                })
+        var groups = [
+            ["Column", [["Column", "barNormal"], ["Stacked column", "barStacked"], ["100% stacked column", "barStackedPer"], ["3D column", "barNormal3d"]]],
+            ["Bar", [["Bar", "hBarNormal"], ["Stacked bar", "hBarStacked"], ["100% stacked bar", "hBarStackedPer"], ["3D bar", "hBarNormal3d"]]],
+            ["Line", [["Line", "lineNormal"], ["Line with markers", "lineNormalMarker"], ["Stacked line", "lineStacked"], ["100% stacked line", "lineStackedPer"]]],
+            ["Area", [["Area", "areaNormal"], ["Stacked area", "areaStacked"], ["100% stacked area", "areaStackedPer"]]],
+            ["Circular", [["Pie", "pie"], ["3D pie", "pie3d"], ["Doughnut", "doughnut"], ["Radar", "radar"], ["Filled radar", "radarFilled"]]],
+            ["Scatter", [["Scatter", "scatter"], ["Straight lines", "scatterLineMarker"], ["Smooth lines", "scatterSmoothMarker"]]],
+            ["Combination", [["Column and line", "comboBarLine"], ["Column and line, secondary axis", "comboBarLineSecondary"], ["Area and bar", "comboAreaBar"]]]
+        ]
+        var choices = []
+        groups.forEach(function(group) {
+            group[1].forEach(function(chart) {
+                choices.push({label:chart[0], value:chart[1], group:group[0]})
             })
-            pageStack.push(picker, {title:"Chart type", searchable:true, choices:choices, choose:function(type) {
-                office.edit(command === "insertChartByName" ? "insertWordChart" : "changeWordChart", [type])
-            }})
-            return
-        }
-        choose("Chart type", ["Column", "Bar", "Line", "Scatter", "Pie"],
-            ["barNormal", "hBarNormal", "lineNormal", "scatter", "pie"], function(type) {
-                office.edit(command, [type, slideIndex])
-            })
+        })
+        pageStack.push(picker, {title:"Chart type", searchable:true, choices:choices, choose:function(type) {
+            office.edit(command === "insertChartByName" ? "insertOfficeFishChart" : "changeOfficeFishChart", [type])
+        }})
     }
 
     Component.onCompleted: {
-        if (word && !smartArt.length)
+        if (!smartArt.length)
             office.edit("smartArtLayouts", [])
     }
 
     Component { id: picker; ChoicePage {} }
+    Component { id: chartSettings; ChartSettingsPage {} }
+    Component { id: styles; DrawingStylePage {} }
     Component {
         id: titles
         Dialog {
@@ -154,11 +148,10 @@ Page {
             }
             ToolRow {
                 title: "Insert SmartArt"
-                visible: tools.word
                 enabled: tools.smartArt.length > 0
                 onClicked: pageStack.push(picker, {title:"SmartArt", searchable:true,
                     choices:tools.smartArt.map(function(layout, index) { return {label:layout.label, value:index} }),
-                    choose:function(index) { office.edit("insertWordSmartArt", [index]) }})
+                    choose:function(index) { office.edit("insertOfficeFishSmartArt", [index]) }})
             }
             ToolRow {
                 title: "Insert chart"
@@ -166,6 +159,8 @@ Page {
                 onClicked: tools.chartType("insertChartByName")
             }
             ToolRow { title: "Change chart type"; enabled: tools.selectedChart; onClicked: tools.chartType("changeChartByName") }
+            ToolRow { title: "Object style and order"; visible: (office.document.drawings || []).length > 0; onClicked: pageStack.push(styles) }
+            ToolRow { title: "Chart appearance"; enabled: tools.selectedChart; onClicked: pageStack.push(chartSettings) }
             ToolRow { title: "Chart labels"; enabled: tools.selectedChart; onClicked: pageStack.push(titles) }
             ToolRow { title: "Data range"; visible: tools.workbook; enabled: tools.selectedChart; onClicked: pageStack.push(dataRange) }
             ToolRow { title: "Edit chart data"; visible: !tools.workbook; enabled: tools.selectedChart; onClicked: pageStack.push(embeddedData) }

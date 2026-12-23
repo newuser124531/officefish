@@ -2,7 +2,31 @@
 
 **Baseline:** OfficeFish 0.2.3 and main at commit 59b41ee, reviewed on 22 December 2026. **Target:** a native Sailfish OS office suite with offline viewing, editing, creation and export. The tables retain that baseline. The reviews record implementation, acceptance checks and additions to the tracker.
 
-[0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+[0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+
+## 0.2.16 review
+
+This release prioritises offline slide authoring and workbook data tools.
+**Verify** marks a workflow implemented for acceptance testing. **Partial**
+marks a tracker target with remaining feature work.
+
+| Target | 0.2.16 | Evidence and remaining work |
+| --- | --- | --- |
+| #061, #064 | Verify | Scroll through the slide filmstrip, jump to thumbnails, and use visual layouts for new and existing slides. Verify portrait, landscape and placeholder focus. |
+| #065, #067–#068 | Partial | Insert and style slide tables, insert symbols and installed SmartArt, preview and apply installed designs, select theme colours, set two standard canvas ratios and set solid, gradient or pattern backgrounds. Verify output in PPTX and ODP. Custom dimensions, image backgrounds and SmartArt structure editing remain open. |
+| #070–#071 | Verify | Apply fade, push or wipe and manual or timed advance to one slide or the deck. Verify delay, hidden slides, next-slide preview and notes in slideshow. Additional transition effects remain open. |
+| #069, #075 | Open | Master editing, slide fields, object animation and embedded media need native editor controls and offline playback and round-trip checks. |
+| #038, #048 | Partial | Enter commits and advances in the workbook. The function picker puts matching names first. A full function-argument wizard, dependency tracing and calculation controls remain open. |
+| #046–#047 | Partial | Sort selected data with headings and up to two keys, filter by the selected value and create a structured table. Rich filter criteria, structured table settings and full ODS fidelity checks remain open. |
+| #049–#051 | Partial | Apply data bars, colour scales and icon sets, set or clear common validation rules, and create, navigate and remove named ranges. Fine-grained conditional rule editing, validation prompt and error editing, and named-range editing and scope controls remain open. |
+| #052–#054 | Partial | Remove duplicates using selected columns, group rows or columns, and create and refresh a basic pivot. Text to columns, subtotals, advanced pivot fields and slicers remain open. |
+| #057–#058 | Partial | Set gridlines and print orientation, insert more chart types and edit common chart settings. Touch selection of chart ranges, advanced chart editing and the full print layout controls remain open. |
+| #060 | Open | Goal Seek and Solver need undoable native controls and fixtures. |
+| #012, #123 | Partial | An interrupted open has a visible retry entry. Recent files show their last-opened time and mark unavailable files. Confirm cancellation, recovery and display on the target device. |
+| #158, #166, #168, #176, #182 | Partial | FODT, FODS, FODP and XLSB use conversion routes, and the DjVu alias is recognised. Verify real inputs and converted files. Same-format flat ODF and XLSB writes remain open. |
+| Other offline parity | Open | Full document proofing, advanced Word objects, remaining PDF form and page authoring, further format fidelity, and editor translation coverage retain their existing tracker targets. |
+
+See [Device testing](Device-testing.md) for the 0.2.16 acceptance checks.
 
 ## 0.2.15 review
 

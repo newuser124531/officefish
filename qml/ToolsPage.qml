@@ -3,6 +3,8 @@ import Sailfish.Silica 1.0
 
 Item {
     id: tools
+    property var revealWorkbookSelection
+    Component { id: dataPage; WorkbookDataPage { revealSelection: tools.revealWorkbookSelection } }
     implicitHeight: contents.height + Theme.paddingLarge
     readonly property var doc: office.document
     readonly property bool sheet: doc.kind === "sheet"
@@ -700,6 +702,11 @@ Item {
                     pageStack.push(choicePage, {title:title, choices:choices,
                         choose:function(value) { office.pasteWorksheet(value) }})
                 }
+            }
+            ToolRow {
+                title: "Workbook data"
+                visible: tools.workbook
+                onClicked: pageStack.push(dataPage)
             }
             ToolRow {
                 title: "Insert function"

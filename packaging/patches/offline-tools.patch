@@ -1,0 +1,328 @@
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -3949,6 +3949,33 @@
+ 		if (all)
+ 			api.SlideTransitionApplyToAll();
+ 	};
++
++	// Change the effect and advancing rules together, as one undoable change.
++	engine["setOfficeFishTransition"] = function (settings) {
++		var types = Asc.c_oAscSlideTransitionTypes, params = Asc.c_oAscSlideTransitionParams;
++		var effects = {none: [types.None, 0], fade: [types.Fade, params.Fade_Smoothly],
++			push: [types.Push, settings.direction], wipe: [types.Wipe, settings.direction]};
++		var selected = effects[settings.effect];
++		if (!selected || (settings.effect === "push" || settings.effect === "wipe")
++				&& [2, 3, 4, 5].indexOf(settings.direction) < 0)
++			throw new Error("Choose a supported transition and direction.");
++		if (!Number.isInteger(settings.duration) || settings.duration < 0 || settings.duration > 10000
++				|| !Number.isInteger(settings.delay) || settings.delay < 0 || settings.delay > 3600000
++				|| (!settings.onClick && !settings.timed))
++			throw new Error("Choose a duration and at least one way to advance the slide.");
++		var transition = new Asc.CAscSlideTransition();
++		transition.put_TransitionType(selected[0]);
++		transition.put_TransitionOption(selected[1]);
++		transition.put_TransitionDuration(settings.duration);
++		transition.put_SlideAdvanceOnMouseClick(!!settings.onClick);
++		transition.put_SlideAdvanceAfter(!!settings.timed);
++		transition.put_SlideAdvanceDuration(settings.delay);
++		api.ApplySlideTransition(transition);
++		if (settings.all)
++			api.SlideTransitionApplyToAll();
++		allPagesChanged();
++	};
++
+ 	engine["redo"] = function () { api.Redo(); allPagesChanged(); };
+ 
+ 	// Spell checking. sdkjs asks for words to be checked through SpellCheckApi; the requests are
+@@ -4853,6 +4880,291 @@
+ 		};
+ 	}
+ 
++
++	function selectedRectangle() {
++		var selection = view().model.selectionRange;
++		if (selection.ranges.length !== 1 || view().isSelectOnShape)
++			throw new Error("Select one rectangular range of cells.");
++		return selection.getLast().clone();
++	}
++
++	function checkDataResult(result) {
++		if (result === false || lastWarning !== null)
++			throw new Error("The spreadsheet editor refused the change. Check the selection and worksheet permissions.");
++	}
++
++	function dataEdit(action) {
++		return edit(function () {
++			lastWarning = null;
++			checkDataResult(action.apply(null, arguments));
++		});
++	}
++
++	function selectionAddress(range) {
++		var sheet = view().model.getName();
++		return "='" + sheet.replace(/'/g, "''") + "'!" + range.getAbsName();
++	}
++
++	function visibleNames() {
++		return (api.asc_getDefinedNames(Asc.c_oAscGetDefinedNamesList.WorksheetWorkbook, false) || []).filter(function (name) {
++			return name.asc_getType() !== Asc.c_oAscDefNameType.table &&
++				!name.asc_getIsHidden();
++		});
++	}
++
++
++	function dataColumnNames() {
++		var ws = view().model, range = ws.selectionRange.getLast(), names = [];
++		for (var col = range.c1; col <= range.c2; col++)
++			names.push(ws.getCell3(range.r1, col).getValueWithFormat());
++		return names;
++	}
++
++	engine["officeFishWorkbookData"] = function () {
++		var ws = view().model, filter = ws.AutoFilter;
++		return JSON.stringify({
++			names: visibleNames().map(function (name, index) {
++				return { index: index, name: name.asc_getName(), address: name.asc_getRef(), scope: name.asc_getScope() };
++			}),
++			autoFilter: filter && filter.Ref ? filter.Ref.getName() : "",
++			pivot: !!ws.inPivotTable(ws.selectionRange.getLast()),
++			dataInTable: !!ws.autoFilters.getTableByActiveCell(),
++			columns: dataColumnNames(),
++			setup: JSON.parse(engine["getSheetSetup"]())
++		});
++	};
++
++	engine["officeFishSort"] = dataEdit(function (keys, headers) {
++		var selected = selectedRectangle();
++		if (selected.r2 <= selected.r1 || !Array.isArray(keys) || !keys.length)
++			throw new Error("Select the rows to sort and choose a sort column.");
++		var seen = {};
++		keys.forEach(function (key) {
++			if (!Number.isInteger(key.column) || key.column < selected.c1 || key.column > selected.c2 ||
++					seen[key.column])
++				throw new Error("Choose different sort columns within the selection.");
++			seen[key.column] = true;
++		});
++		var props = api.asc_getSortProps(false);
++		if (!props)
++			return false;
++		var sorted = props._newSelection;
++		if (!sorted || sorted.c1 !== selected.c1 || sorted.c2 !== selected.c2 || sorted.r2 !== selected.r2 ||
++				(sorted.r1 !== selected.r1 && sorted.r1 !== selected.r1 + 1) ||
++				(props.lockChangeHeaders && !headers)) {
++			api.asc_setSortProps(props, true);
++			throw new Error("Select the full data area before sorting.");
++		}
++		sorted.r1 = selected.r1 + (headers ? 1 : 0);
++		if (sorted.r1 >= sorted.r2) {
++			api.asc_setSortProps(props, true);
++			throw new Error("Select at least two rows of data to sort.");
++		}
++		props.hasHeaders = !!headers;
++		props.columnSort = true;
++		props.levels = keys.map(function (key) {
++			var level = new Asc.CSortPropertiesLevel();
++			level.index = key.column - sorted.c1;
++			level.sortBy = Asc.c_oAscSortOptions.ByValue;
++			level.descending = !!key.descending;
++			return level;
++		});
++		view().setSelection(sorted);
++		return api.asc_setSortProps(props, false);
++	});
++
++	engine["officeFishAutoFilter"] = dataEdit(function (action) {
++		if (action === "clear")
++			return api.asc_clearFilter();
++		if (action === "refresh")
++			return api.asc_reapplyAutoFilter();
++		if (action !== "toggle")
++			throw new Error("Choose a filter action.");
++		var range = selectedRectangle(), filter = view().model.AutoFilter;
++		if (filter && filter.Ref && !filter.Ref.isEqual(range))
++			throw new Error("Select the existing filter range before toggling it.");
++		if (range.r1 === range.r2)
++			throw new Error("Select column headings and at least one data row.");
++		return api.asc_addAutoFilter(null, null, range);
++	});
++
++
++	engine["officeFishFilterValue"] = dataEdit(function () {
++		var ws = view().model, active = ws.selectionRange.activeCell;
++		var filter = ws.AutoFilter, table = ws.autoFilters.getTableByActiveCell();
++		var ref = table ? table.table.AutoFilter && table.table.AutoFilter.Ref : filter && filter.Ref;
++		if (!ref || !ref.contains(active.col, active.row) || active.row === ref.r1)
++			throw new Error("Select a data cell inside the filtered range.");
++		var options = ws.autoFilters.getAutoFiltersOptions(ws, {
++			id: table ? table.id : null, colId: active.col - ref.c1
++		});
++		var text = ws.getCell3(active.row, active.col).getValueWithFormat();
++		var values = options.asc_getValues() || [];
++		var match = values.some(function (value) { return value.asc_getText() === text; });
++		if (!match)
++			throw new Error("The selected cell's value is not available in the filter.");
++		var valueFilter = new Asc.AutoFilterObj();
++		valueFilter.asc_setType(Asc.c_oAscAutoFilterTypes.Filters);
++		options.asc_setFilterObj(valueFilter);
++		values.forEach(function (value) { value.asc_setVisible(value.asc_getText() === text); });
++		return api.asc_applyAutoFilter(options);
++	});
++
++	engine["officeFishFormatTable"] = dataEdit(function (headers) {
++		var range = selectedRectangle();
++		if (range.r1 === range.r2)
++			throw new Error("Select the data for the table.");
++		var options = api.asc_getAddFormatTableOptions(range.getName());
++		if (!options)
++			throw new Error("The selected range cannot be formatted as a table.");
++		options.asc_setRange(range.getAbsName());
++		options.asc_setIsTitle(!!headers);
++		return api.asc_addAutoFilter(api.asc_getDefaultTableStyle(), options, range);
++	});
++
++	engine["officeFishRemoveDuplicates"] = dataEdit(function (columns, headers) {
++		var selected = selectedRectangle();
++		if (selected.r1 === selected.r2)
++			throw new Error("Select at least two rows.");
++		var props = api.asc_getRemoveDuplicates(false);
++		if (!props)
++			return false;
++		var range = props._newSelection;
++		if (!range || range.c1 !== selected.c1 || range.c2 !== selected.c2 || range.r2 !== selected.r2 ||
++				(range.r1 !== selected.r1 && range.r1 !== selected.r1 + 1)) {
++			api.asc_setRemoveDuplicates(props, true);
++			throw new Error("Select the entire data range before removing duplicates.");
++		}
++		props.asc_setHasHeaders(!!headers);
++		if (props._newSelection.r1 >= props._newSelection.r2) {
++			api.asc_setRemoveDuplicates(props, true);
++			throw new Error("Select at least two rows of data.");
++		}
++		if (Array.isArray(columns) && columns.length) {
++			props.columnList.forEach(function (column, index) {
++				column.asc_setVisible(columns.indexOf(range.c1 + index) >= 0);
++			});
++		}
++		return api.asc_setRemoveDuplicates(props, false);
++	});
++
++	engine["officeFishDataValidation"] = dataEdit(function (rule) {
++		selectedRectangle();
++		var types = Asc.EDataValidationType, operators = Asc.EDataValidationOperator;
++		var kind = {none: types.None, whole: types.Whole, decimal: types.Decimal, list: types.List,
++			length: types.TextLength, date: types.Date, time: types.Time, custom: types.Custom}[rule.kind];
++		var operator = {between: operators.Between, equal: operators.Equal, greater: operators.GreaterThan,
++			less: operators.LessThan, outside: operators.NotBetween, different: operators.NotEqual,
++			minimum: operators.GreaterThanOrEqual, maximum: operators.LessThanOrEqual}[rule.operator];
++		if (kind === undefined)
++			throw new Error("Choose a validation rule.");
++		var validation = new AscCommonExcel.CDataValidation();
++		validation.asc_setType(kind);
++		validation.asc_setOperator(operator === undefined ? operators.Between : operator);
++		validation.asc_setAllowBlank(!!rule.allowBlank);
++		validation.asc_setShowErrorMessage(kind !== types.None);
++		validation.asc_setErrorTitle("Invalid value");
++		validation.asc_setError("Enter a value that satisfies the cell's validation rule.");
++		function formula(value) {
++			var text = typeof value === "string" ? value.trim() : "";
++			if (!text)
++				throw new Error("Enter the values for the validation rule.");
++			var data = new Asc.CDataFormula();
++			data.asc_setValue(text);
++			return data;
++		}
++		if (kind !== types.None) {
++			var value = rule.first;
++			if (kind === types.List && value.charAt(0) !== "=")
++				value = '"' + value.replace(/"/g, '""') + '"';
++			validation.asc_setFormula1(formula(value));
++			if (kind !== types.List && kind !== types.Custom
++					&& [operators.Between, operators.NotBetween].indexOf(validation.asc_getOperator()) >= 0)
++				validation.asc_setFormula2(formula(rule.last));
++		}
++		return api.asc_setDataValidation(validation);
++	});
++
++
++	engine["officeFishConditionalRule"] = dataEdit(function (kind) {
++		selectedRectangle();
++		var formats = Asc.c_oAscCFRuleTypeSettings;
++		var preset = {bar: formats.dataBar, scale: formats.colorScale, icons: formats.icons}[kind];
++		if (preset === undefined)
++			throw new Error("Choose a conditional formatting rule.");
++		return api.asc_setCF(null, null, [preset, 0]);
++	});
++
++	engine["officeFishClearConditionalRules"] = dataEdit(function () {
++		selectedRectangle();
++		return api.asc_clearCF(Asc.c_oAscSelectionForCFType.selection);
++	});
++
++	engine["officeFishGroupAxis"] = dataEdit(function (columns, group) {
++		return group ? api.asc_group(!!columns) : api.asc_ungroup(!!columns);
++	});
++
++	engine["officeFishPivot"] = dataEdit(function (fields) {
++		var range = selectedRectangle(), ws = view().model;
++		var count = range.c2 - range.c1 + 1;
++		var headings = dataColumnNames().map(function (name) { return name.trim().toLowerCase(); });
++		if (range.r1 === range.r2 || headings.some(function (name, index) {
++			return !name || headings.indexOf(name) !== index;
++		}))
++			throw new Error("Select data with a heading in each column. Use different headings for each column.");
++		if ([fields.row, fields.column, fields.value].some(function (index) {
++			return !Number.isInteger(index) || index < -1 || index >= count;
++		}) || fields.value < 0 || (fields.row >= 0 && fields.row === fields.column))
++			throw new Error("Choose valid pivot fields.");
++		var stem = "Pivot", name = stem, number = 2;
++		while (ws.workbook.getWorksheetByName(name, true))
++			name = stem + " " + number++;
++		var pivot = api.asc_insertPivotNewWorksheet(selectionAddress(range).slice(1), name);
++		if (!pivot)
++			return false;
++		if (fields.row >= 0)
++			pivot.asc_addRowField(api, fields.row, 0);
++		if (fields.column >= 0)
++			pivot.asc_addColField(api, fields.column, 0);
++		pivot.asc_addDataField(api, fields.value, 0);
++		pivot.asc_select(api);
++	});
++
++	engine["officeFishRefreshPivot"] = dataEdit(function () {
++		var ws = view().model, pivot = ws.inPivotTable(ws.selectionRange.getLast());
++		if (!pivot)
++			throw new Error("Select a cell in a pivot table.");
++		return pivot.asc_refresh(api);
++	});
++
++	engine["officeFishDefineName"] = dataEdit(function (name) {
++		var range = selectedRectangle();
++		var status = api.asc_checkDefinedName(name, null);
++		if (!status || !status.asc_getStatus())
++			throw new Error("Choose a valid, unused workbook name.");
++		return api.asc_setDefinedNames(new Asc.asc_CDefName(name, selectionAddress(range), null));
++	});
++
++	engine["officeFishRemoveName"] = dataEdit(function (index, expected) {
++		var named = visibleNames()[index];
++		if (!named || named.asc_getName() !== expected)
++			throw new Error("The list of names changed. Choose the name again.");
++		return api.asc_delDefinedNames(named);
++	});
++
++	engine["officeFishSelectName"] = edit(function (index, expected) {
++		var named = visibleNames()[index];
++		if (!named || named.asc_getName() !== expected)
++			throw new Error("The list of names changed. Choose the name again.");
++		var ranges = AscCommonExcel.getRangeByRef(named.asc_getRef().replace(/^=/, ""), view().model, true);
++		var selected = ranges && ranges[0];
++		if (!selected || !selected.worksheet)
++			throw new Error("The name does not refer to cells in this workbook.");
++		api.asc_showWorksheet(selected.worksheet.getIndex());
++		var range = selected.bbox || selected;
++		engine["selectCells"](range.c1, range.r1, range.c2, range.r2);
++	});
++
+ 	// Selects the cells from (c1, r1) to (c2, r2); the active cell is (c1, r1)
+ 	engine["selectCells"] = function (c1, r1, c2, r2) {
+ 		if (view().isSelectOnShape) {
