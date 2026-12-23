@@ -133,9 +133,18 @@ Page {
             ToolRow {
                 title: "Insert shape"
                 onClicked: tools.choose(title, ["Rectangle", "Rounded rectangle", "Ellipse", "Triangle",
-                    "Arrow", "Line", "Elbow connector", "Text box"],
-                    ["rect", "roundRect", "ellipse", "triangle", "rightArrow", "line", "bentConnector3", "textRect"],
+                    "Arrow", "Text box"],
+                    ["rect", "roundRect", "ellipse", "triangle", "rightArrow", "textRect"],
                     function(preset) { office.edit("insertShape", [preset, tools.slideIndex]) })
+            }
+            ToolRow {
+                title: "Draw a line"
+                enabled: !!tools.drawConnector
+                onClicked: {
+                    var start = tools.drawConnector
+                    pageStack.pop()
+                    start("line")
+                }
             }
             ToolRow {
                 title: "Draw an elbow connector"
@@ -143,7 +152,7 @@ Page {
                 onClicked: {
                     var start = tools.drawConnector
                     pageStack.pop()
-                    start()
+                    start("bentConnector3")
                 }
             }
             ToolRow {

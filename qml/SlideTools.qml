@@ -8,6 +8,8 @@ SilicaFlickable {
     readonly property var slide: slides[slideIndex] || ({})
     readonly property bool ready: !office.busy && slides.length > 0
     signal editSlide(string command, var args)
+    signal showSlideList()
+    signal showNotes()
     signal pickPicture()
     signal takePicture()
     property var drawConnector
@@ -66,6 +68,8 @@ SilicaFlickable {
         id: rows
         width: parent.width
         SectionTitle { text: "Slide %1 of %2".arg(tools.slideIndex + 1).arg(tools.slides.length) }
+        ToolRow { title: "Browse slides"; onClicked: tools.showSlideList() }
+        ToolRow { title: "Speaker notes"; enabled: tools.ready; onClicked: tools.showNotes() }
         ToolRow { title: "Add slide"; enabled: tools.ready; onClicked: tools.editSlide("addSlide", []) }
         ToolRow { title: "Add slide with layout"; enabled: tools.ready; onClicked: tools.chooseLayout(true) }
         ToolRow { title: "Duplicate slide"; enabled: tools.ready; onClicked: tools.editSlide("duplicateSlide", []) }

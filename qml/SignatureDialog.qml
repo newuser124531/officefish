@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 Dialog {
     id: dialog
     allowedOrientations: Orientation.All
+    property bool signature: true
     property var strokes: []
     signal drawn(string image)
     canAccept: strokes.length > 0 && !pen.pressed && !pad.painting
@@ -11,11 +12,11 @@ Dialog {
 
     Column {
         width: parent.width
-        DialogHeader { title: "Draw a signature"; acceptText: "Place on page" }
+        DialogHeader { title: dialog.signature ? "Draw a signature" : "Draw freehand"; acceptText: "Insert" }
         Label {
             x: Theme.horizontalPageMargin
             width: parent.width - 2 * x
-            text: "Draw with your finger. You can clear the pad or undo the placement from the document."
+            text: "Draw with your finger."
             wrapMode: Text.WordWrap
         }
         Rectangle {

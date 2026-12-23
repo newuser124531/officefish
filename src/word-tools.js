@@ -68,6 +68,15 @@
         api.ImgApply(properties);
     };
 
+    editor.insertWordDrawing = function (file, widthPixels, heightPixels, width, height) {
+        editor.insertImage(file, widthPixels, heightPixels);
+        var properties = new Asc.asc_CImgProperty();
+        properties.put_Width(width);
+        properties.put_Height(height);
+        properties.put_WrappingStyle(1);
+        api.ImgApply(properties);
+    };
+
     editor.restorePictureSize = function () {
         var selected = api.getSelectedElements() || [];
         var image = selected.some(function (entry) {

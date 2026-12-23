@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=f2ed477e494329893f64ad1d09d6a11d057d92fe
+base=1e0dd29fb15fc8214cf7f9b288f41630ba0466d5
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,11 +79,10 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Adds slide tables, symbols, visual layout previews, a slide filmstrip,
-background and theme-colour controls, and timed transitions.
-Adds spreadsheet sort, filters, validation, named ranges, structured
-tables, conditional formatting presets and basic pivot tables.
-Extends chart and drawing tools in spreadsheets and presentations.
+Simplifies the editor controls across documents, workbooks,
+presentations, and PDFs. Adds object selection and PDF field geometry
+controls, fixes free-text keyboard activation and two-point PDF lines,
+and inserts resizable drawn signatures into Word and OpenDocument files.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)

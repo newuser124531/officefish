@@ -1,6 +1,6 @@
 Name:           harbour-officefish
-Version:        0.2.16
-Release:        2
+Version:        0.2.17
+Release:        1
 Summary:        Offline document editing for Sailfish OS
 License:        AGPL-3.0-only
 URL:            https://github.com/newuser124531/officefish
@@ -52,6 +52,7 @@ cmake --build build --parallel 2 --target officefish-format-checks officefish-in
 "%{_officefish_node}" tests/check-presentation.cjs qml/PresentationNavigation.js
 "%{_officefish_node}" tests/check-word-tools.cjs src/word-tools.js
 "%{_officefish_node}" tests/check-offline-tools.cjs packaging/patches/offline-tools.patch
+"%{_officefish_node}" tests/check-pdf-object-controls.cjs packaging/patches/editor-interactions.patch
 bash tests/check-rpm-licences.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \
     "%{buildroot}%{_datadir}/licenses/%{name}"
 bash tests/smoke.sh "%{buildroot}%{_prefix}/libexec/harbour-officefish/engine" \

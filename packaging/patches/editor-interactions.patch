@@ -1,0 +1,298 @@
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -740,6 +740,7 @@
+ 	// State
+ 
+ 	var cursorVisible = false;
++	var layoutField = null;
+ 	var cursorPosition = null;
+ 	function updateCursor() {
+ 		if (!cursorVisible || !cursorPosition) {
+@@ -850,16 +851,33 @@
+ 	function drawingFrames() {
+ 		var selected = selectedDrawings();
+ 		var shapes = selected.filter(function (item) { return item.drawing.transform; });
++		// Drawing frames are in unrotated millimetres, while the UI follows the page rotation.
+ 		var frames = drawingStates(shapes, doc.GetController());
++		frames.forEach(function (frame, index) {
++			for (var point = 0; point < frame.points.length; point += 2) {
++				var displayed = fromPage(frame.page, frame.points[point] / PT_TO_MM, frame.points[point + 1] / PT_TO_MM);
++				frame.points[point] = displayed[0];
++				frame.points[point + 1] = displayed[1];
++			}
++			var shape = shapes[index] && shapes[index].drawing;
++			frame.preserveAspect = !!(shape && shape.isImage && shape.isImage());
++			delete frame.rotate; // PDFs rotate from the Tools menu.
++		});
++		if (layoutField && (!layoutField.IsUseInDocument || layoutField.IsUseInDocument())) {
++			var fieldFrame = displayedRectangle(layoutField);
++			if (fieldFrame)
++				frames.push(fieldFrame);
++		}
+ 		selected.forEach(function (item) {
+-			if (item.drawing.transform || !item.drawing.GetRect)
++			if (item.drawing.transform || !item.drawing.GetRect || !item.drawing.IsFreeText || !item.drawing.IsFreeText())
+ 				return;
+ 			var rect = item.drawing.GetRect();
+ 			var points = [];
+ 			[[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]].forEach(function (corner) {
+ 				points = points.concat(fromPage(item.page, corner[0], corner[1]));
+ 			});
+-			frames.push({ "page": item.page, "points": points, "canMove": true, "canResize": false });
++			var editable = !item.drawing.IsLocked || !item.drawing.IsLocked();
++			frames.push({ "page": item.page, "points": points, "canMove": editable, "canResize": editable });
+ 		});
+ 		return frames;
+ 	}
+@@ -963,6 +981,9 @@
+ 			"textSelected": viewer.file.isSelectionUse() && !doc.activeDrawing,
+ 			// A text box or its text: the text's formatting applies (formatState)
+ 			"textBox": !!textDrawing(),
++			"typing": !!textDrawing() && (!!doc.GetController().getTargetDocContent()
++				|| !!(doc.mouseDownAnnot && doc.mouseDownAnnot.IsFreeText() && doc.mouseDownAnnot.IsInTextBox())),
++			"layoutField": !!layoutField,
+ 			// The current page's text can be made editable (editPage)
+ 			"canEditPage": engine["canEditPage"](viewer.currentPage),
+ 			// Pictures, shapes or text boxes are selected (not annotations): shapeCommands apply
+@@ -1023,6 +1044,152 @@
+ 	engine["pdfFields"] = function () {
+ 		return JSON.stringify(doc.GetAllWidgets().map(formInfo).filter(function (field) { return field && field.input; }));
+ 	};
++	function displayedRectangle(object) {
++		var page = object.GetPage(), rect = object.GetRect();
++		if (!rect || !doc.pagesTransform[page])
++			return null;
++		var a = fromPage(page, rect[0], rect[1]), b = fromPage(page, rect[2], rect[3]);
++		var left = Math.min(a[0], b[0]), top = Math.min(a[1], b[1]);
++		var right = Math.max(a[0], b[0]), bottom = Math.max(a[1], b[1]);
++		return {page: page, points: [left, top, right, top, right, bottom, left, bottom],
++			canMove: true, canResize: true};
++	}
++
++	function nativePoint(page, x, y) {
++		var point = toViewer(page, x, y), matrix = doc.pagesTransform[page].normal;
++		return [matrix.TransformPointX(point[0], point[1]), matrix.TransformPointY(point[0], point[1])];
++	}
++
++	engine["clearPdfObject"] = function () {
++		finishComposing();
++		layoutField = null;
++		doc.SetMouseDownObject(null);
++		viewer.file.removeSelection();
++	};
++
++	engine["pdfSelectObject"] = function (page, x, y) {
++		engine["clearPdfObject"]();
++		viewer.currentPage = page;
++		var mouse = AscCommon.global_mouseEvent, previous = [mouse.X, mouse.Y];
++		var point = toViewer(page, x, y);
++		mouse.X = point[0];
++		mouse.Y = point[1];
++		try {
++			var target = viewer.getPageDrawingByMouse() || viewer.getPageAnnotByMouse();
++			if (target) {
++				doc.SetMouseDownObject(target, false);
++				if (target.select)
++					target.select(doc.GetController(), page);
++			} else {
++				var field = viewer.getPageFieldByMouse();
++				if (field && !field.IsReadOnly() && !field.IsHidden())
++					layoutField = field;
++			}
++		} finally {
++			mouse.X = previous[0];
++			mouse.Y = previous[1];
++		}
++	};
++
++	function objectAction(target, description, change) {
++		var page = target.GetPage();
++		if (!api.canEdit() || (target.IsLocked && target.IsLocked()) || doc.GetPageInfo(page).IsDeleteLock())
++			throw new Error("This object is locked.");
++		finishComposing();
++		viewer.currentPage = page;
++		if (doc.DoAction(function () {
++			change();
++			if (target.SetNeedRecalc)
++				target.SetNeedRecalc(true);
++			if (target.Recalculate)
++				target.Recalculate();
++			state["dirtyPages"][page] = true;
++			return true;
++		}, description, doc, page) !== true)
++			throw new Error("The PDF editor could not change this object.");
++	}
++
++	function changePdfRectangle(object, startX, startY, endX, endY, handle) {
++		var frame = displayedRectangle(object);
++		var p = frame.points, page = frame.page, size = pageSize(page);
++		var width = p[4] - p[0], height = p[5] - p[1];
++		var clamp = function (value, min, max) { return Math.min(Math.max(value, min), Math.max(min, max)); };
++		var left = handle === "move" ? clamp(p[0] + endX - startX, 0, size[0] - width) : p[0];
++		var top = handle === "move" ? clamp(p[1] + endY - startY, 0, size[1] - height) : p[1];
++		var right = handle === "move" ? left + width : clamp(endX, left + 2, size[0]);
++		var bottom = handle === "move" ? top + height : clamp(endY, top + 2, size[1]);
++		var a = nativePoint(page, left, top), b = nativePoint(page, right, bottom);
++		object.SetRect([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
++	}
++
++	engine["pdfTransformObject"] = function (page, x1, y1, x2, y2, handle, keepRatio) {
++		if (layoutField && layoutField.GetPage() === page) {
++			var field = layoutField;
++			objectAction(field, AscDFH.historydescription_Pdf_ChangeField, function () {
++				changePdfRectangle(field, x1, y1, x2, y2, handle);
++			});
++			return;
++		}
++		var item = selectedDrawings()[0], object = item && item.drawing;
++		if (!object || item.page !== page)
++			throw new Error("Select an object on this page first.");
++		if (object.IsFreeText && object.IsFreeText()) {
++			objectAction(object, AscDFH.historydescription_Pdf_FreeTextGeom, function () {
++				changePdfRectangle(object, x1, y1, x2, y2, handle);
++			});
++			return;
++		}
++		var xfrm = object.spPr && object.spPr.xfrm;
++		if (!xfrm || (handle === "move" ? !object.canMove() : !object.canResize()))
++			throw new Error("This object's geometry cannot be changed.");
++		var a = nativePoint(page, x1, y1).map(function (coordinate) { return coordinate * PT_TO_MM; });
++		var b = nativePoint(page, x2, y2).map(function (coordinate) { return coordinate * PT_TO_MM; });
++		var dirX = b[0] - a[0], dirY = b[1] - a[1];
++		objectAction(object, AscDFH.historydescription_CommonDrawings_EndTrack, function () {
++			if (handle === "move") {
++				xfrm.setOffX(xfrm.offX + dirX);
++				xfrm.setOffY(xfrm.offY + dirY);
++			} else {
++				var matrix = AscCommon.global_MatrixTransformer.Invert(object.transform);
++				var width = Math.max(1, xfrm.extX + matrix.TransformPointX(b[0], b[1]) - matrix.TransformPointX(a[0], a[1]));
++				var height = Math.max(1, xfrm.extY + matrix.TransformPointY(b[0], b[1]) - matrix.TransformPointY(a[0], a[1]));
++				if (keepRatio && xfrm.extX > 0 && xfrm.extY > 0) {
++					var scale = Math.max(width / xfrm.extX, height / xfrm.extY);
++					width = xfrm.extX * scale;
++					height = xfrm.extY * scale;
++				}
++				xfrm.setExtX(width);
++				xfrm.setExtY(height);
++			}
++		});
++	};
++
++	engine["rotatePdfField"] = function (degrees) {
++		var field = layoutField;
++		if (!field)
++			throw new Error("Select a PDF form field first.");
++		objectAction(field, AscDFH.historydescription_Pdf_ChangeField, function () {
++			field.SetRotate(((field.GetRotate() || 0) + degrees + 360) % 360);
++		});
++	};
++
++	engine["rotatePdfObject"] = function (degrees) {
++		var annotation = doc.mouseDownAnnot;
++		if (annotation && annotation.IsFreeText()) {
++			objectAction(annotation, AscDFH.historydescription_Pdf_FreeTextGeom, function () {
++				annotation.SetRotate(((annotation.GetRotate() || 0) + degrees + 360) % 360);
++			});
++			return;
++		}
++		var item = selectedShapes()[0], drawing = item && item.drawing;
++		var transform = drawing && drawing.spPr && drawing.spPr.xfrm;
++		if (!transform || !drawing.canRotate || !drawing.canRotate())
++			throw new Error("This object cannot be rotated.");
++		objectAction(drawing, AscDFH.historydescription_CommonDrawings_EndTrack, function () {
++			transform.setRot(((transform.rot || 0) + degrees * Math.PI / 180 + 2 * Math.PI) % (2 * Math.PI));
++		});
++	};
++
+ 	engine["pdfFocusField"] = function (direction) {
+ 		finishComposing();
+ 		if (direction === "clear") {
+@@ -1094,6 +1261,7 @@
+ 			});
+ 		}
+ 		if (type === 0) {
++			layoutField = null;
+ 			// The page touched is the current one (sdkjs checks its locks, adds text boxes there)
+ 			viewer.currentPage = page;
+ 			viewer.isMouseDown = true;
+@@ -1524,6 +1692,25 @@
+ 		state["dirtyPages"][page] = true;
+ 	};
+ 
++	engine["drawConnector"] = function (page, x1, y1, x2, y2) {
++		engine["clearPdfObject"]();
++		var info = doc.GetPageInfo(page);
++		var count = (info.drawings || []).length + (info.annots || []).length;
++		viewer.currentPage = page;
++		api.StartAddShape("line", true);
++		try {
++			engine["mouse"](0, page, x1, y1, 1, false, false);
++			engine["mouse"](1, page, x2, y2, 1, false, false);
++			engine["mouse"](2, page, x2, y2, 1, false, false);
++		} finally {
++			if (api.isStartAddShape)
++				api.StartAddShape("line", false);
++		}
++		if ((info.drawings || []).length + (info.annots || []).length <= count)
++			throw new Error("The PDF editor did not create the line.");
++		state["dirtyPages"][page] = true;
++	};
++
+ 	// ---------------------------------------------------------------------------------
+ 	// Editing a page's content (the web PDF editor's "Edit page"): its text, shapes and
+ 	// pictures become text boxes, shapes and pictures as those added, in one undo step. Pages
+@@ -1598,7 +1785,8 @@
+ 	// of the selected one, or at the cursor in it
+ 
+ 	function textDrawing() {
+-		var drawing = doc.activeDrawing;
++		var annot = doc.mouseDownAnnot;
++		var drawing = doc.activeDrawing || (annot && annot.IsFreeText() ? annot : null);
+ 		return drawing && drawing.GetDocContent && drawing.GetDocContent() ? drawing : null;
+ 	}
+ 	function hexOf(color) {
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -86,7 +86,8 @@
+ 		var drawing = item.drawing;
+ 		var result = { "page": item.page, "points": drawingFrame(drawing.transform, drawing.extX, drawing.extY),
+ 			"canMove": !!(drawing.canMove && drawing.canMove()),
+-			"canResize": !!(drawing.canResize && drawing.canResize()) };
++			"canResize": !!(drawing.canResize && drawing.canResize()),
++			"preserveAspect": !!(drawing.isImage && drawing.isImage()) };
+ 		// Rotation handle above the top edge, where sdkjs looks for it (hitToHandles)
+ 		if (drawing.canRotate && drawing.canRotate()) {
+ 			var distance = drawing.convertPixToMM(AscCommon.TRACK_DISTANCE_ROTATE);
+@@ -3466,16 +3467,17 @@
+ 	};
+ 
+ 	// Route the two points through the same tool that draws connectors in the editor.
+-	engine["drawConnector"] = function (page, x1, y1, x2, y2) {
++	engine["drawConnector"] = function (page, x1, y1, x2, y2, preset) {
++		preset = preset === "line" ? "line" : "bentConnector3";
+ 		engine["finishComposingText"]();
+-		api.StartAddShape("bentConnector3", true);
++		api.StartAddShape(preset, true);
+ 		try {
+ 			engine["mouse"](0, page, x1, y1, 1, false, false);
+ 			engine["mouse"](1, page, x2, y2, 1, false, false);
+ 			engine["mouse"](2, page, x2, y2, 1, false, false);
+ 		} finally {
+ 			if (api.isStartAddShape)
+-				api.StartAddShape("bentConnector3", false);
++				api.StartAddShape(preset, false);
+ 		}
+ 		allPagesChanged();
+ 	};
+@@ -5391,8 +5393,9 @@
+ 		view().setSelectionShape(drawingController().getSelectedArray().length > 0);
+ 	});
+ 
+-	engine["drawConnector"] = edit(function (page, x1, y1, x2, y2) {
+-		if (api.asc_startAddShape("bentConnector3") === false)
++	engine["drawConnector"] = edit(function (page, x1, y1, x2, y2, preset) {
++		preset = preset === "line" ? "line" : "bentConnector3";
++		if (api.asc_startAddShape(preset) === false)
+ 			throw Error("This worksheet protects its objects.");
+ 		try {
+ 			engine["mouseDrawing"](0, x1, y1, 1, false);

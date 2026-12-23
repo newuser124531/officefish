@@ -8,7 +8,6 @@ Item {
     property bool entering: false
     property bool editable: true
     property bool working: false
-    property bool canUndo: false
     property var availableFunctions: []
     property alias value: field.text
     readonly property bool formula: entering && /^\s*=/.test(field.text)
@@ -40,7 +39,6 @@ Item {
     signal accept()
     signal advance()
     signal clear()
-    signal undo()
     signal cancel()
     signal functions()
 
@@ -209,7 +207,7 @@ Item {
 
     CompactButton {
         id: clearCell
-        anchors.right: undoCell.visible ? undoCell.left : parent.right
+        anchors.right: parent.right
         anchors.verticalCenter: barBackground.verticalCenter
         width: Theme.itemSizeExtraSmall
         visible: bar.editable && !bar.entering
@@ -218,18 +216,6 @@ Item {
         Accessible.name: "Clear selected cells"
         onClicked: bar.clear()
     }
-    CompactButton {
-        id: undoCell
-        anchors.right: parent.right
-        anchors.verticalCenter: barBackground.verticalCenter
-        width: Theme.itemSizeExtraSmall
-        visible: bar.editable && !bar.entering && bar.canUndo
-        enabled: !bar.working
-        text: "↶"
-        Accessible.name: "Undo cell change"
-        onClicked: bar.undo()
-    }
-
     SilicaListView {
         anchors.top: barBackground.bottom
         width: parent.width

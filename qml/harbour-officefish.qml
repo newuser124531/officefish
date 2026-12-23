@@ -129,14 +129,9 @@ ApplicationWindow {
             property bool codeMode: false
             readonly property bool formatted: (markdown || html) && !codeMode
             property Component activePanel: null
-            property bool wordRibbonOpen: false
-            property bool resumeWordTyping: false
-            property var ribbonPosition: null
-            readonly property var wordContext: doc.structure || ({})
             readonly property bool wordEditing: editing && doc.kind === "word"
-            readonly property string wordContextTab: wordContext.inHeaderFooter ? "Header"
-                : wordContext.inNote ? "References" : wordContext.inTable ? "Table"
-                : (doc.drawings || []).length ? "Picture" : ""
+            property bool selectingObjects: false
+            property string toolCategory: ""
             readonly property var pdfFields: (doc.details || {}).pdfFields || []
             readonly property var missingPdfFields: pdfFields.filter(function(field) {
                 return field.editable && field.required && field.empty
@@ -152,7 +147,7 @@ ApplicationWindow {
                                               : sheet ? canvas.sectionCount : doc.pageCount || 0
             readonly property real currentZoom: source ? sourceEditor.zoom : canvas.zoom
             backNavigation: !office.busy && !office.operationPending && !hasUnsavedChanges
-                            && !cellEditing && !composing && !activePanel && !searchVisible && !wordRibbonOpen
+                            && !cellEditing && !composing && !activePanel && !searchVisible && !selectingObjects
             Component.onDestruction: {
                 if (source && sourceEditor && sourceEditor.pending)
                     sourceEditor.flush()
@@ -184,7 +179,7 @@ ApplicationWindow {
             readonly property bool canWatermark: editing && doc.kind === "word"
                                                 && (doc.saveFormat === "docx" || doc.saveFormat === "odt")
             readonly property bool guardedBackSwipe: !backNavigation && !office.busy && !activePanel
-                                                       && (hasUnsavedChanges || office.operationPending || searchVisible)
+                                                       && (hasUnsavedChanges || office.operationPending || searchVisible || selectingObjects)
             property bool editing: false
             property string message: ""
             property bool errorMessage: false
@@ -207,6 +202,7 @@ ApplicationWindow {
             property var focusedPdfField: null
             property string placement: ""
             property var connectorStart: null
+            property string connectorPreset: "bentConnector3"
             property string signatureImage: ""
             property bool placingNote: false
             property real noteX: 0
@@ -336,7 +332,7 @@ ApplicationWindow {
                     return
                 if (source)
                     sourceEditor.resumeTyping()
-                else if (!sheet && !pdf || doc.pdfTextBox || (doc.pdfField || {}).text)
+                else if ((!sheet && !pdf) || doc.pdfTyping || (doc.pdfField || {}).text)
                     focusDocumentInput()
             }
 
@@ -482,41 +478,50 @@ ApplicationWindow {
             }
 
             function focusDocumentInput() {
-                editorInput.forceActiveFocus()
-                Qt.inputMethod.show()
                 keyboardTimer.restart()
             }
 
-            function toggleWordRibbon(open) {
-                if (open === wordRibbonOpen)
-                    return
-                ribbonPosition = canvas.readingPosition()
-                if (open) {
-                    resumeWordTyping = editorInput.activeFocus && Qt.inputMethod.visible
-                    stopDocumentInput()
-                    hidePanel()
-                }
-                wordRibbonOpen = open
-                ribbonAnchor.restart()
+            function toggleObjectSelector() {
+                stopDocumentInput()
+                inkMode = ""
+                placement = ""
+                signatureImage = ""
+                placingNote = false
+                selectionStep = 0
+                selectingObjects = !selectingObjects
+                if (pdf && !selectingObjects)
+                    office.edit("clearPdfObject", [])
             }
 
-            Timer {
-                id: ribbonAnchor
-                interval: 0
-                onTriggered: {
-                    var position = page.ribbonPosition
-                    page.ribbonPosition = null
-                    if (position && !page.doc.mobileView)
-                        canvas.restoreReadingPosition(position)
-                    if (!page.wordRibbonOpen && page.resumeWordTyping && page.wordEditing
-                            && page.status === PageStatus.Active) {
-                        page.resumeWordTyping = false
-                        page.focusDocumentInput()
-                    }
+            function openEditingTools() {
+                if (pdf) {
+                    pdfAction("tools")
+                } else if (doc.kind === "word" && doc.format !== "txt") {
+                    openPanel("Tools", wordToolsMenu)
+                } else {
+                    runCommand("tools")
                 }
+            }
+
+            function chooseQuickSize() {
+                var sizes = [8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 32, 36, 42, 48, 60, 72, 96]
+                var items = sizes.map(function(size) { return {label:"%1 pt".arg(size), value:size} })
+                items.push({label:"Custom size…", value:0})
+                Qt.inputMethod.commit()
+                pageStack.push(quickSizePage, {title:"Font size", searchable:true, choices:items,
+                    currentValue:(doc.formatting || {}).FontSize, choose:function(value) {
+                        if (value > 0) {
+                            office.edit("setFontSize", [value])
+                            return
+                        }
+                        var dialog = pageStack.push(pdfInkWidth, {title:"Font size", firstLabel:"Points",
+                            initialFirst:(page.doc.formatting || {}).FontSize || 12, minimum:1, maximum:400})
+                        dialog.applied.connect(function(size) { office.edit("setFontSize", [size]) })
+                    }})
             }
 
             function stopDocumentInput() {
+                keyboardTimer.stop()
                 if (editorInput.activeFocus) {
                     Qt.inputMethod.commit()
                     editorInput.focus = false
@@ -529,8 +534,8 @@ ApplicationWindow {
             }
 
             function leaveEditing() {
-                wordRibbonOpen = false
-                resumeWordTyping = false
+                selectingObjects = false
+                toolCategory = ""
                 endCell()
                 inkMode = ""
                 placement = ""
@@ -553,10 +558,6 @@ ApplicationWindow {
                     hidePanel()
                     return
                 }
-                if (wordRibbonOpen) {
-                    toggleWordRibbon(false)
-                    return
-                }
                 if (office.busy)
                     return
                 if (inkMode || placement) {
@@ -567,6 +568,10 @@ ApplicationWindow {
                 }
                 if (placingNote) {
                     placingNote = false
+                    return
+                }
+                if (selectingObjects) {
+                    toggleObjectSelector()
                     return
                 }
                 requestExit("library")
@@ -670,6 +675,7 @@ ApplicationWindow {
             function startCell(initialValue) {
                 if (!editing || !sheet || office.busy || !doc.cellAddress || cellEditing)
                     return
+                selectingObjects = false
                 cellColumn = doc.column
                 cellRow = doc.row
                 cellSheet = doc.activeSheet
@@ -974,12 +980,13 @@ ApplicationWindow {
                 })
             }
 
-            function beginConnector() {
+            function beginConnector(preset) {
+                connectorPreset = pdf || preset === "line" ? "line" : "bentConnector3"
                 hidePanel()
                 stopDocumentInput()
                 connectorStart = null
                 placement = "connector"
-                message = "Tap the first end of the connector"
+                message = connectorPreset === "line" ? "Tap the first end of the line" : "Tap the first end of the connector"
             }
 
             function placeConnector(index, x, y) {
@@ -991,7 +998,8 @@ ApplicationWindow {
                 var first = connectorStart
                 connectorStart = null
                 placement = ""
-                office.edit("drawConnector", [index, first.x, first.y, x, y])
+                selectingObjects = true
+                office.edit("drawConnector", [index, first.x, first.y, x, y, connectorPreset])
             }
 
             function tapDocument(index, x, y, repeats) {
@@ -1027,6 +1035,7 @@ ApplicationWindow {
                     office.edit("pdfFreeText", [index, x, y])
                 } else if (placement === "signature") {
                     placement = ""
+                    selectingObjects = true
                     office.edit("placeSignature", [index, x, y, signatureImage])
                     signatureImage = ""
                 } else if (placingNote) {
@@ -1050,11 +1059,16 @@ ApplicationWindow {
                     } else {
                         office.input("select", [selectionX, selectionY, x, y, selectionPage, index])
                     }
+                } else if (selectingObjects && pdf) {
+                    focusedPdfField = null
+                    office.edit("pdfSelectObject", [index, x, y])
+                } else if (selectingObjects && !sheet) {
+                    office.edit("point", [x, y, repeats, index])
                 } else if (sheet) {
                     if (sheetObjectAt(x, y))
                         office.edit("selectSheetObject", [0, x, y, x, y])
                     else
-                        selectCell(column, row, repeats === 2 || (column === doc.column && row === doc.row))
+                        selectCell(column, row, !selectingObjects && (repeats === 2 || (column === doc.column && row === doc.row)))
                 } else if (pdf || slide) {
                     if (pdf)
                         focusedPdfField = null
@@ -1266,8 +1280,8 @@ ApplicationWindow {
                 persistPosition()
                 sheetPositions = ({})
                 pendingRestore = null
-                wordRibbonOpen = false
-                resumeWordTyping = false
+                selectingObjects = false
+                toolCategory = ""
                 editAfterReflow = false
                 restoringSheet = false
                 restoreInProgress = !!doc.path && doc.path !== editOnOpenPath
@@ -1523,12 +1537,12 @@ ApplicationWindow {
                             var selectedNote = page.pdf && (page.doc.notes || []).some(function(note) {
                                 return note.id === page.doc.pdfNoteId
                             })
-                            if (selectedNote)
-                                page.openNote(page.doc.pdfNoteId)
+                            if (page.doc.pdfTyping || (page.doc.pdfField || {}).text || (page.slide && page.doc.cursor))
+                                page.focusDocumentInput()
                             else if (page.doc.pdfChoice && page.doc.pdfChoice.id)
                                 pageStack.push(pdfFieldChoices, {field: page.doc.pdfChoice})
-                            else if (page.doc.pdfTextBox || (page.doc.pdfField || {}).text || (page.slide && page.doc.cursor))
-                                page.focusDocumentInput()
+                            else if (selectedNote)
+                                page.openNote(page.doc.pdfNoteId)
                         }
                     }
                     if (error) {
@@ -1570,8 +1584,12 @@ ApplicationWindow {
 
             Timer {
                 id: keyboardTimer
-                interval: 60
-                onTriggered: if (editorInput.activeFocus) Qt.inputMethod.show()
+                interval: 0
+                onTriggered: if (page.status === PageStatus.Active && editorInput.enabled && !page.activePanel
+                                 && !page.selectingObjects && !page.inkMode && !page.placement) {
+                    editorInput.forceActiveFocus()
+                    Qt.inputMethod.show()
+                }
             }
 
             Timer {
@@ -1619,6 +1637,45 @@ ApplicationWindow {
 
             Component { id: cameraCapture; CameraCapture {} }
             Component { id: formatPage; FormatPage {} }
+            Component { id: quickSizePage; ChoicePage {} }
+            Component {
+                id: wordToolsMenu
+                Column {
+                    Repeater {
+                        model: {
+                            var entries = ["Insert", "Layout", "References", "Review", "View"]
+                            var structure = page.doc.structure || {}
+                            if (structure.inTable) entries.unshift("Table")
+                            if (structure.inHeaderFooter) entries.unshift("Header")
+                            if ((page.doc.drawings || []).length) entries.unshift("Picture")
+                            return entries
+                        }
+                        delegate: ToolRow {
+                            title: modelData === "Header" ? "Header and footer" : modelData
+                            onClicked: {
+                                page.toolCategory = modelData
+                                page.openPanel(title, toolsPage)
+                            }
+                        }
+                    }
+                    ToolRow {
+                        title: "Paste text"
+                        enabled: office.clipboardTextAvailable
+                        onClicked: page.pasteDocumentText()
+                    }
+                    ToolRow {
+                        title: "Cut"
+                        visible: (page.doc.selection || []).length > 0
+                        onClicked: { page.hidePanel(); office.edit("cutText", []) }
+                    }
+                    ToolRow {
+                        title: "Copy"
+                        visible: (page.doc.selection || []).length > 0
+                        onClicked: { page.hidePanel(); office.edit("copyText", []) }
+                    }
+                    ToolRow { title: "Find a command"; onClicked: { page.hidePanel(); page.openCommands() } }
+                }
+            }
             Component { id: objectCommandPage; ObjectTools { slideIndex: page.slide ? page.pageIndex : -1; drawConnector: page.beginConnector } }
             Component { id: commandSearch; CommandSearch {} }
             Component { id: workbookDataPage; WorkbookDataPage {} }
@@ -1638,10 +1695,14 @@ ApplicationWindow {
                 ToolsPage {
                     pageIndex: page.pageIndex
                     revealWorkbookSelection: function() { page.findingCellComment = true }
-                    ribbonTab: page.wordRibbonOpen ? wordRibbon.currentTab : ""
+                    ribbonTab: page.doc.kind === "word" ? page.toolCategory : ""
+                    drawOnDocument: function(signature) {
+                        page.hidePanel()
+                        pageStack.push(drawSignature, {signature:signature})
+                    }
                     findDocument: page.showReadingSearch
                     changeReflow: function() {
-                        page.toggleWordRibbon(false)
+                        page.hidePanel()
                         page.changeReflow(!page.doc.mobileView)
                     }
                     openWatermark: page.canWatermark ? function() {
@@ -1654,12 +1715,7 @@ ApplicationWindow {
                     reviewChanges: function() { pageStack.push(reviewChangesPage) }
                     chooseFunction: page.insertFunction
                     chooseSelection: function() { page.selectionStep = 1 }
-                    onDismiss: {
-                        if (page.wordRibbonOpen)
-                            page.toggleWordRibbon(false)
-                        else
-                            page.hidePanel()
-                    }
+                    onDismiss: page.hidePanel()
                 }
             }
             Component { id: notesPage; PdfNotesPage { openNote: page.openNote } }
@@ -2291,9 +2347,7 @@ ApplicationWindow {
                     working: office.busy
                     onBegin: page.startCell()
                     onAccept: page.commitCell()
-                    canUndo: !!page.doc.canUndo
                     onAdvance: page.commitAndAdvance()
-                    onUndo: page.withCommittedCell(function() { office.edit("undo", []) })
                     onClear: page.withCommittedCell(function() { office.edit("clearCells", []) })
                     onCancel: page.endCell()
                     onFunctions: page.insertFunction()
@@ -2365,6 +2419,12 @@ ApplicationWindow {
                             SectionTitle { text: "File" }
                             ToolRow { title: "Find a command"; onClicked: invoke(page.openCommands) }
                             ToolRow { title: "Document details"; onClicked: invoke(function() { pageStack.push(detailsPage) }) }
+                            ToolRow {
+                                title: page.doc.copyRequired ? "Save changes to a copy" : "Save changes"
+                                visible: page.editing
+                                enabled: !office.busy && !!page.doc.modified
+                                onClicked: invoke(page.saveDocument)
+                            }
                             ToolRow {
                                 title: "Save a copy"
                                 visible: !!page.doc.saveFormat || page.source
@@ -2609,27 +2669,11 @@ ApplicationWindow {
                 }
             }
 
-            WordRibbon {
-                id: wordRibbon
-                visible: page.wordEditing && page.wordRibbonOpen
-                anchors.right: parent.right
-                anchors.bottom: documentFooter.top
-                width: visible && page.isLandscape ? Math.min(parent.width * 0.44, Theme.itemSizeLarge * 4) : parent.width
-                height: !visible ? 0 : page.isLandscape ? Math.max(0, documentFooter.y - documentHeader.y - documentHeader.height)
-                    : Math.min(parent.height * 0.40, Theme.itemSizeLarge * 4)
-                z: 2
-                contextTab: page.wordContextTab
-                home: formatPage
-                tools: toolsPage
-                onDismissed: page.toggleWordRibbon(false)
-            }
-
             DocumentCanvas {
                 id: canvas
                 anchors.top: documentHeader.bottom
                 anchors.bottom: documentFooter.top
-                anchors.bottomMargin: wordRibbon.visible && !page.isLandscape ? wordRibbon.height : 0
-                width: wordRibbon.visible && page.isLandscape ? parent.width - wordRibbon.width : parent.width
+                width: parent.width
                 visible: page.opened && !page.source
                 current: visible && page.status === PageStatus.Active
                 presenting: page.presenting
@@ -2640,9 +2684,9 @@ ApplicationWindow {
                 editing: page.editing
                 continuous: page.continuous
                 pagedIndex: page.pagedIndex
-                canPoint: page.editing && !office.busy && !page.composing
+                canPoint: page.editing && !office.busy && !page.composing && !office.operationPending
                 canSelect: page.opened && !office.busy && !page.composing && !page.cellEditing
-                           && !page.placingNote && !page.placement && !page.inkMode
+                           && !page.placingNote && !page.placement && !page.inkMode && !page.selectingObjects
                            && (!page.slide || page.editing) && (!page.sheet || page.editing)
                 allowBackSwipe: page.guardedBackSwipe
                 onTapped: page.tapDocument(pageNumber, xMm, yMm, 1)
@@ -2731,12 +2775,17 @@ ApplicationWindow {
             DrawingHandles {
                 anchors.fill: canvas
                 paper: canvas
-                lockAspect: page.lockObjectAspect
+                lockAspect: page.lockObjectAspect || !!(drawing && drawing.preserveAspect)
                 z: 7
                 drawing: page.editing && !page.cellEditing && !page.placement && !page.inkMode && !page.composing
                     ? (page.doc.drawings || [])[0] || null : null
                 enabled: !office.busy && !page.activePanel
-                onDragFinished: office.edit("objectDrag", [start.page, start.x, start.y, finish.x, finish.y, keepRatio])
+                onDragFinished: {
+                    if (page.pdf)
+                        office.edit("pdfTransformObject", [start.page, start.x, start.y, finish.x, finish.y, handle, keepRatio])
+                    else
+                        office.edit("objectDrag", [start.page, start.x, start.y, finish.x, finish.y, keepRatio])
+                }
             }
 
             DocumentInput {
@@ -2747,7 +2796,7 @@ ApplicationWindow {
                 width: page.cursorRect.width
                 height: page.cursorRect.height
                 enabled: page.opened && page.editing && !page.sheet && !page.source && !page.composing
-                         && (!page.pdf || !!page.doc.pdfTextBox || !!((page.doc.pdfField || {}).text))
+                         && !page.selectingObjects && (!page.pdf || !!page.doc.pdfTyping || !!((page.doc.pdfField || {}).text))
                 textContext: page.wordEditing ? (page.doc.inputContext || ({})) : ({})
                 onReplacementRequested: office.input("replaceWordInput", [context, start, end, text])
                 onCommitted: office.input("typeText", [text])
@@ -2867,7 +2916,8 @@ ApplicationWindow {
 
                 Row {
                     width: parent.width
-                    visible: page.slide
+                    visible: page.slide && !page.editing
+                    height: visible ? implicitHeight : 0
                     CompactButton {
                         width: parent.width / 2
                         text: "Slides"
@@ -2888,18 +2938,6 @@ ApplicationWindow {
                     onClicked: office.edit("copyText", [])
                 }
 
-                PdfEditToolbar {
-                    width: parent.width
-                    visible: page.opened && page.pdf && page.editing && !page.composing
-                    ready: page.controlsEnabled
-                    inkMode: page.inkMode
-                    textSelected: !!page.doc.pdfTextSelected
-                    textBox: !!page.doc.pdfTextBox
-                    canUndo: !!page.doc.canUndo
-                    canRedo: !!page.doc.canRedo
-                    onAction: page.pdfAction(name)
-                }
-
                 Item {
                     id: lowerActions
                     width: parent.width
@@ -2917,37 +2955,21 @@ ApplicationWindow {
                 canSave: page.opened && !office.busy
                 source: page.source
                 pdf: page.pdf
-                clipboardPaste: page.doc.kind === "word"
-                formatting: page.canFormat
-                wordRibbon: page.wordEditing
-                ribbonOpen: page.wordRibbonOpen
-                hasSelection: (page.doc.selection || []).length > 0
-                placingNote: page.placingNote
-                selectionNote: !!page.doc.pdfTextSelected
+                formatting: page.pdf ? !!page.doc.pdfTyping : page.canFormat
+                canSelectObjects: !page.source && !page.doc.delimited && page.doc.format !== "txt"
+                selecting: page.selectingObjects
                 saveText: page.doc.copyRequired ? "Save copy" : qsTranslate("OfficeFish", "Save")
                 format: page.doc.formatting || ({})
                 canUndo: !!page.doc.canUndo
                 canRedo: !!page.doc.canRedo
                 issueCount: (page.doc.sourceIssues || []).length
                 onEdit: page.startEditing()
-                onPasteText: page.pasteDocumentText()
                 onSave: page.saveDocument()
-                onTools: page.withCommittedCell(function() {
-                    if (page.wordEditing)
-                        page.toggleWordRibbon(!page.wordRibbonOpen)
-                    else
-                        page.runCommand("tools")
-                })
+                onTools: page.withCommittedCell(page.openEditingTools)
                 onShowFormat: page.withCommittedCell(function() { page.runCommand("format") })
-                onCopySelection: office.edit("copyText", [])
-                onCutSelection: office.edit("cutText", [])
-                onShowNotes: page.runCommand("notes")
-                onPlaceNote: {
-                    page.stopDocumentInput()
-                    page.selectionStep = 0
-                    page.placingNote = !page.placingNote
-                }
-                onRemark: page.openPanel("Selected PDF text", pdfSelectionPanel)
+                onShowComments: page.openPanel("Comments", pdfCommentsMenu)
+                onPickSize: page.withCommittedCell(page.chooseQuickSize)
+                onToggleSelection: page.withCommittedCell(page.toggleObjectSelector)
                 onDiagnostics: page.openPanel("Diagnostics", diagnosticsPanel)
                 onChange: {
                     Qt.inputMethod.commit()
@@ -3150,25 +3172,26 @@ ApplicationWindow {
                 placingNote = false
                 selectionStep = 0
                 if (name === "draw" || name === "erase") {
+                    selectingObjects = false
                     inkMode = inkMode === name ? "" : name
                     hidePanel()
                     return
                 }
                 inkMode = ""
                 if (name === "text") {
+                    selectingObjects = false
+                    hidePanel()
                     placement = "pdfText"
                     message = "Tap the page to place text"
                 } else if (name === "sign") {
+                    hidePanel()
                     pageStack.push(drawSignature)
                 } else if (name === "forms") {
+                    hidePanel()
                     pageStack.push(pdfFormPage, {editing:true})
-                } else if (name === "undo" || name === "redo") {
-                    office.edit(name, [])
                 } else if (name === "format") {
                     office.edit("formatDetails", [])
                     openPanel("PDF text format", pdfTextFormatPanel)
-                } else if (name === "highlight" || name === "underline" || name === "strikeout") {
-                    office.edit("pdfMarkup", [name, markColours[name]])
                 } else if (name === "pages") {
                     openPanel("PDF pages", pdfPages)
                 } else if (name === "objects") {
@@ -3214,11 +3237,12 @@ ApplicationWindow {
                     ToolRow { title: "Take a photo"; onClicked: { page.hidePanel(); page.takePicture() } }
                     Repeater {
                         model: [{label:"Rectangle", id:"rect"}, {label:"Ellipse", id:"ellipse"},
-                                {label:"Line", id:"line"}, {label:"Arrow", id:"rightArrow"}, {label:"Triangle", id:"triangle"}]
+                                {label:"Arrow", id:"rightArrow"}, {label:"Triangle", id:"triangle"}]
                         delegate: ToolRow {
                             title: modelData.label
                             onClicked: {
                                 page.hidePanel()
+                                page.selectingObjects = true
                                 office.edit("pdfShape", [modelData.id, page.pageIndex])
                             }
                         }
@@ -3245,35 +3269,39 @@ ApplicationWindow {
                     Column {
                         id: pdfRows
                         width: parent.width
-                        SectionTitle { text: "Review" }
+                        SectionTitle { text: "Insert" }
+                        ToolRow { title: "Text box"; onClicked: page.pdfAction("text") }
+                        ToolRow { title: "Draw a signature"; onClicked: page.pdfAction("sign") }
+                        ToolRow { title: "Shapes and pictures"; onClicked: page.pdfAction("objects") }
+                        ToolRow { title: "Draw a line"; onClicked: page.beginConnector() }
+                        SectionTitle { text: "Edit" }
+                        ToolRow { title: "Form fields"; onClicked: page.pdfAction("forms") }
+                        ToolRow { title: "Organise pages"; onClicked: page.pdfAction("pages") }
                         ToolRow {
-                            title: "Select text"
-                            onClicked: { page.hidePanel(); page.selectionStep = 1 }
+                            title: "Format text box"
+                            visible: !!page.doc.pdfTextBox
+                            onClicked: page.pdfAction("format")
                         }
                         ToolRow {
-                            title: "Mark up selected text"
-                            enabled: !!page.doc.pdfTextSelected
-                            onClicked: page.openPanel("Selected PDF text", pdfSelectionPanel)
-                        }
-                        ToolRow { title: "Notes"; onClicked: { page.hidePanel(); pageStack.push(notesPage) } }
-                        ToolRow { title: "Annotations"; onClicked: { page.hidePanel(); pageStack.push(pdfAnnotationPage) } }
-                        ToolRow {
-                            title: "Format annotation text"
-                            enabled: !!page.doc.pdfTextBox
-                            detail: enabled ? "" : "Tap inside a text annotation"
-                            onClicked: page.openPanel(title, pdfTextFormatPanel)
+                            title: "Style selected object"
+                            visible: !!page.doc.pdfDrawing
+                            onClicked: { page.hidePanel(); pageStack.push(pdfDrawingStyles) }
                         }
                         ToolRow {
-                            title: "Free-text annotation"
-                            onClicked: { page.hidePanel(); page.placement = "pdfText"; page.message = "Tap the page to place text" }
+                            title: "Rotate selected object"
+                            visible: !!page.doc.pdfDrawing || !!page.doc.pdfTextBox
+                            onClicked: { page.hidePanel(); office.edit("rotatePdfObject", [90]) }
                         }
-                        ToolRow { title: "Draw a signature"; onClicked: { page.hidePanel(); pageStack.push(drawSignature) } }
                         ToolRow {
-                            title: "Delete selected annotation or object"
-                            enabled: !!page.doc.pdfDrawing || !!((page.doc.pdfAnnotation || {}).id)
+                            title: "Rotate selected field"
+                            visible: !!page.doc.pdfLayoutField
+                            onClicked: { page.hidePanel(); office.edit("rotatePdfField", [90]) }
+                        }
+                        ToolRow {
+                            title: "Delete selected object or annotation"
+                            visible: !!page.doc.pdfDrawing || !!((page.doc.pdfAnnotation || {}).id)
                             onClicked: { page.hidePanel(); office.edit("pdfDeleteSelection", []) }
                         }
-                        ToolRow { title: "Fill form fields"; onClicked: { page.hidePanel(); pageStack.push(pdfFormPage, {editing: true}) } }
                         SectionTitle { text: "Ink" }
                         ToolRow {
                             title: "Pen colour"
@@ -3290,19 +3318,51 @@ ApplicationWindow {
                                 dialog.applied.connect(function(value) { page.inkWidth = value })
                             }
                         }
-                        ToolRow { title: "Draw freehand"; onClicked: { page.hidePanel(); page.inkMode = "draw" } }
-                        ToolRow { title: "Erase ink"; onClicked: { page.hidePanel(); page.inkMode = "erase" } }
+                        ToolRow { title: "Draw freehand"; onClicked: page.pdfAction("draw") }
+                        ToolRow { title: "Erase ink"; onClicked: page.pdfAction("erase") }
                     }
                     VerticalScrollDecorator {}
+                }
+            }
+            Component {
+                id: pdfCommentsMenu
+                Column {
+                    ToolRow { title: "Comments on this document"; onClicked: { page.hidePanel(); pageStack.push(notesPage) } }
+                    ToolRow {
+                        title: "Place a comment"
+                        onClicked: {
+                            page.hidePanel()
+                            page.stopDocumentInput()
+                            page.selectingObjects = false
+                            page.inkMode = ""
+                            page.placingNote = true
+                        }
+                    }
+                    ToolRow {
+                        title: "Comment on selected text"
+                        enabled: !!page.doc.pdfTextSelected
+                        onClicked: { page.hidePanel(); page.startComposer("noteSelection") }
+                    }
+                    ToolRow {
+                        title: "Mark up selected text"
+                        enabled: !!page.doc.pdfTextSelected
+                        onClicked: page.openPanel(title, pdfSelectionPanel)
+                    }
+                    ToolRow { title: "Annotations"; onClicked: { page.hidePanel(); pageStack.push(pdfAnnotationPage) } }
                 }
             }
             Component {
                 id: drawSignature
                 SignatureDialog {
                     onDrawn: {
-                        page.signatureImage = image
-                        page.placement = "signature"
-                        page.message = "Tap the page to place the signature"
+                        if (page.pdf) {
+                            page.signatureImage = image
+                            page.placement = "signature"
+                            page.message = "Tap the page to place the signature"
+                        } else {
+                            page.selectingObjects = true
+                            office.edit("placeSignature", [page.pageIndex, image])
+                        }
                     }
                 }
             }
@@ -3310,6 +3370,8 @@ ApplicationWindow {
                 id: slideTools
                 SlideTools {
                     slideIndex: page.pageIndex
+                    onShowSlideList: { page.hidePanel(); pageStack.push(slidesPage, {currentSlide: page.pageIndex}) }
+                    onShowNotes: page.openPanel("Speaker notes", speakerNotes)
                     onEditSlide: page.editSlide(command, args)
                     drawConnector: page.beginConnector
                     onTakePicture: { page.hidePanel(); page.takePicture() }

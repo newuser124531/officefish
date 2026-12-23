@@ -215,7 +215,7 @@ tar -C "$cache/editors-engine" --exclude=.git -cf - . | tar -C "$engine_source" 
 git -C "$engine_source" apply "$project/packaging/patches/protected-documents.patch" \
     "$project/packaging/patches/editor-controls.patch" "$project/packaging/patches/pdf-controls.patch"
 git -C "$engine_source" apply "$project/packaging/patches/converter-process.patch" "$project/packaging/patches/pdf-page-layout.patch"
-git -C "$engine_source" apply "$project/packaging/patches/offline-tools.patch"
+git -C "$engine_source" apply "$project/packaging/patches/offline-tools.patch" "$project/packaging/patches/editor-interactions.patch"
 cp "$project/packaging/harbour-officefish.spec" "$rpm_top/SPECS/"
 # Use the same source layout for a release ZIP or a Git checkout.
 tar -czf "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" -C "$project" \

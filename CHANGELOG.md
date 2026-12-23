@@ -1,5 +1,17 @@
 # OfficeFish version history
 
+## 0.2.17
+
+- Use Tools and Format in documents, workbooks, and presentations, and use
+  Tools and Comments in PDFs. Undo, redo, and object selection use icons.
+  The text controls show the current size and offer a size picker.
+- Select PDF drawings, supported annotations, and editable form fields to
+  move or resize them. Rotate objects and form fields from PDF Tools.
+- Focus the keyboard when editing a PDF free-text annotation. Draw a
+  line by tapping its two endpoints.
+- Insert a drawn signature or freehand sketch as a floating image at the
+  text cursor in a Word or OpenDocument file.
+
 ## 0.2.16
 
 - RPM revision 2 recognises Office 2010 data-validation elements in the

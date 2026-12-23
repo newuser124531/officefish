@@ -19,6 +19,7 @@ Item {
     property var pickPicture
     property var takePicture
     property var drawConnector
+    property var drawOnDocument
     property var changeReflow
     property var openWatermark
     property var exportDocument
@@ -489,6 +490,16 @@ Item {
                     tools.dismiss()
                     take()
                 }
+            }
+            ToolRow {
+                title: "Draw a signature"
+                visible: tools.inTab("Insert") && tools.rich && !tools.sheet && !!tools.drawOnDocument
+                onClicked: tools.drawOnDocument(true)
+            }
+            ToolRow {
+                title: "Draw freehand"
+                visible: tools.inTab("Insert") && tools.rich && !tools.sheet && !!tools.drawOnDocument
+                onClicked: tools.drawOnDocument(false)
             }
             ToolRow { title: "Shapes and charts"; visible: (tools.inTab("Insert")) && (tools.rich || tools.workbook); onClicked: pageStack.push(objectTools) }
             ToolRow {

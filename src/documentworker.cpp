@@ -131,7 +131,7 @@ QString run(eo::Document &document, const QString &method, const QVariantList &a
 }
 
 QString insertPicture(eo::Document &engine, const QImage &image, const QString &workspace,
-                      const QVariantList &pdfPlacement = {})
+                      const QVariantList &pdfPlacement = {}, const QSizeF &wordDrawing = {})
 {
     const QString folder = QDir::cleanPath(QString::fromStdString(engine.Execute(L"eoEngine.getImagesDirectory()")));
     const QString root = QFileInfo(workspace).canonicalFilePath();
@@ -144,6 +144,9 @@ QString insertPicture(eo::Document &engine, const QImage &image, const QString &
     QSaveFile file(QDir(canonical).filePath(name));
     if (!file.open(QIODevice::WriteOnly) || !image.save(&file, "PNG") || !file.commit())
         return QStringLiteral("The picture could not be written to the document workspace.");
+    if (!wordDrawing.isEmpty())
+        return run(engine, "insertWordDrawing", {name, image.width(), image.height(),
+                                                   wordDrawing.width(), wordDrawing.height()});
     return pdfPlacement.isEmpty()
         ? run(engine, "insertImage", {name, image.width(), image.height()})
         : run(engine, "placeImage", QVariantList{name, image.width(), image.height()} + pdfPlacement);
@@ -911,6 +914,7 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
         {"sheets", sheets}, {"activeSheet", activeSheet},
         {"drawings", state.value("drawings")}, {"sheetObjects", sheet.value("objects")}, {"chart", state.value("chart")},
         {"pdfTextBox", pdf.value("textBox").toBool()},
+        {"pdfTyping", pdf.value("typing").toBool()}, {"pdfLayoutField", pdf.value("layoutField").toBool()},
         {"pdfField", pdf.value("activeField")}, {"pdfChoice", pdf.value("field")},
         {"pdfDrawing", pdf.value("drawing")}, {"pdfAnnotation", pdf.value("annotation")},
         {"pdfTextSelected", pdf.value("textSelected").toBool()},
@@ -1320,8 +1324,12 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
             error = movement.isEmpty() ? release : movement;
         }
         redraw = true;
-    } else if (command == "drawConnector" && args.size() == 5
-               && session_->kind != "pdf" && !session_->delimited) {
+    } else if (command == "drawConnector" && (args.size() == 5 || args.size() == 6) && !session_->delimited) {
+        const QString preset = args.value(5, "bentConnector3").toString();
+        if (preset != "bentConnector3" && preset != "line") {
+            fail(QStringLiteral("Choose a supported line style."));
+            return;
+        }
         const int index = args.first().toInt();
         const QRectF bounds(QPointF(), session_->pageSizes.value(index).toSizeF());
         const QPointF first(args.at(1).toDouble(), args.at(2).toDouble());
@@ -1405,11 +1413,42 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         if (error.isEmpty())
             error = run(engine, command == "setChartRange" ? "setChartRangeChecked" : command, args);
         redraw = true;
-    } else if (command == "placeSignature" && session_->kind == "pdf" && args.size() == 4) {
+    } else if (session_->kind == "pdf" && (command == "pdfSelectObject" || command == "pdfTransformObject")) {
+        const bool transform = command == "pdfTransformObject";
+        const int index = args.value(0, -1).toInt();
+        const QRectF bounds(QPointF(), session_->pageSizes.value(index).toSizeF());
+        const QPointF start(args.value(1).toDouble(), args.value(2).toDouble());
+        if (args.size() != (transform ? 7 : 3) || bounds.isEmpty() || !bounds.contains(start)) {
+            fail(QStringLiteral("Choose a point inside the PDF page."));
+            return;
+        }
+        if (transform) {
+            const QPointF end(args.at(3).toDouble(), args.at(4).toDouble());
+            const QString handle = args.at(5).toString();
+            if (!bounds.contains(end) || (handle != "move" && handle != "resize")) {
+                fail(QStringLiteral("Drag the object's handle within its page."));
+                return;
+            }
+        }
+        error = run(engine, command, args);
+        if (transform)
+            session_->tools.remove("pdfFields");
+        redraw = true;
+    } else if (session_->kind == "pdf" && (command == "rotatePdfField" || command == "rotatePdfObject")
+               && args.size() == 1 && (args.first() == 90 || args.first() == -90)) {
+        error = run(engine, command, args);
+        session_->tools.remove("pdfFields");
+        redraw = true;
+    } else if (command == "clearPdfObject" && session_->kind == "pdf" && args.isEmpty()) {
+        error = run(engine, command);
+        redraw = true;
+    } else if (command == "placeSignature"
+               && ((session_->kind == "pdf" && args.size() == 4) || (session_->kind == "word" && args.size() == 2))) {
         const int index = args.first().toInt();
         const auto size = session_->pageSizes.value(index).toSizeF();
-        const double x = args.at(1).toDouble(), y = args.at(2).toDouble();
-        const QByteArray uri = args.at(3).toByteArray();
+        const bool pdf = session_->kind == "pdf";
+        const double x = pdf ? args.at(1).toDouble() : 0, y = pdf ? args.at(2).toDouble() : 0;
+        const QByteArray uri = args.last().toByteArray();
         const QByteArray prefix("data:image/png;base64,");
         QImage signature;
         if (uri.size() <= 2 * 1024 * 1024 && uri.startsWith(prefix))
@@ -1447,8 +1486,12 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         const double aspect = double(signature.height()) / signature.width();
         const double width = std::min({55.0, size.width(), size.height() / aspect});
         const double height = width * aspect;
-        error = insertPicture(engine, signature, session_->workspace->path(),
-            {index, std::min(x, size.width() - width), std::min(y, size.height() - height), width, height});
+        if (pdf) {
+            error = insertPicture(engine, signature, session_->workspace->path(),
+                {index, std::min(x, size.width() - width), std::min(y, size.height() - height), width, height});
+        } else {
+            error = insertPicture(engine, signature, session_->workspace->path(), {}, QSizeF(width, height));
+        }
         redraw = true;
     } else if (command == "insertPicture" && args.size() == 2
                && (session_->kind == "word" || session_->kind == "slide" || session_->kind == "pdf"

@@ -2,7 +2,19 @@
 
 **Baseline:** OfficeFish 0.2.3 and main at commit 59b41ee, reviewed on 22 December 2026. **Target:** a native Sailfish OS office suite with offline viewing, editing, creation and export. The tables retain that baseline. The reviews record implementation, acceptance checks and additions to the tracker.
 
-[0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+[0.2.17 review](#0217-review) · [0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+
+## 0.2.17 review
+
+| Target | Status | Acceptance |
+| --- | --- | --- |
+| #124–#125 | Verify | Test the icon row, Tools and Format, and the PDF Comments panel in portrait and landscape. Check that drawing selection and keyboard focus are independent. |
+| #078–#080, #140 | Verify | Type in a new free-text annotation. Move and resize drawings and an editable field, rotate it, and reopen the result in an independent reader. Test rotated pages, undo, and selecting a field without changing its value. |
+| Drawn signatures in text documents | Verify | Insert a transparent drawing in a DOCX and ODT, drag it, resize it, and reopen. |
+| Cross-editor geometry | Partial | PDF fields and supported drawings have selection and transform controls. Complex groups, unsupported annotation subtypes, and device gesture precision remain open. |
+
+See [FjordOffice compatibility](FjordOffice-compatibility.md) and
+[Device testing](Device-testing.md).
 
 ## 0.2.16 review
 
