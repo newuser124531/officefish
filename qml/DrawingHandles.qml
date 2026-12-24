@@ -19,8 +19,6 @@ Item {
             translated.push(paper.overlayPoint({page:drawing.page, x:points[index], y:points[index + 1]}))
         return translated
     }
-    readonly property point topEdge: outline.length ? Qt.point((outline[0].x + outline[1].x) / 2,
-        (outline[0].y + outline[1].y) / 2) : Qt.point(-1, -1)
     readonly property point corner: outline.length ? outline[2] : Qt.point(-1, -1)
     readonly property point centre: outline.length
         ? Qt.point((outline[0].x + corner.x) / 2, (outline[0].y + corner.y) / 2) : Qt.point(-1, -1)
@@ -42,10 +40,36 @@ Item {
         return direction !== 0
     }
 
-    function gripAt(x, y, point) {
-        var radius = Theme.itemSizeExtraSmall * 0.39
-        return point.x >= 0 && point.y >= 0
-            && Math.abs(point.x - x) <= radius && Math.abs(point.y - y) <= radius
+    function distance(x, y) { return Math.sqrt(x * x + y * y) }
+
+    function gripAt(x, y, point, radius) {
+        return !(point.x === -1 && point.y === -1)
+            && distance(point.x - x, point.y - y) <= radius
+    }
+
+    function hitBody(x, y) {
+        if (insideFrame(x, y))
+            return true
+        // Straight lines can have a frame with no area. Accept taps near any edge.
+        for (var i = 0; i < outline.length; i++) {
+            var a = outline[i], b = outline[(i + 1) % outline.length]
+            var dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+            var t = length > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0
+            if (distance(x - a.x - t * dx, y - a.y - t * dy) <= Theme.paddingSmall)
+                return true
+        }
+        return false
+    }
+
+    function resizeOffset(dx, dy) {
+        var a = outline[0], b = outline[1], d = outline[3]
+        var ux = b.x - a.x, uy = b.y - a.y, vx = d.x - a.x, vy = d.y - a.y
+        var u2 = ux * ux + uy * uy, v2 = vx * vx + vy * vy
+        if (!lockAspect || u2 < 1 || v2 < 1)
+            return Qt.point(dx, dy)
+        var u = (dx * ux + dy * uy) / u2, v = (dx * vx + dy * vy) / v2
+        var growth = Math.max(-0.95, Math.abs(u) > Math.abs(v) ? u : v)
+        return Qt.point(growth * (ux + vx), growth * (uy + vy))
     }
 
     Canvas {
@@ -63,8 +87,8 @@ Item {
             ctx.lineWidth = 2
             ctx.beginPath()
             for (var i = 0; i < frame.length; i++) {
-                var dx = pointer.mode === "move" || (pointer.mode === "resize" && (i === 1 || i === 2)) ? pointer.dx : 0
-                var dy = pointer.mode === "move" || (pointer.mode === "resize" && (i === 2 || i === 3)) ? pointer.dy : 0
+                var delta = pointer.previewOffset(i, frame)
+                var dx = delta.x, dy = delta.y
                 if (i === 0) ctx.moveTo(frame[i].x + dx, frame[i].y + dy)
                 else ctx.lineTo(frame[i].x + dx, frame[i].y + dy)
             }
@@ -78,6 +102,7 @@ Item {
         interval: 25
         repeat: true
         running: layer.crossPages && pointer.pressed && pointer.mode === "move" && !!pointer.start
+            && layer.distance(pointer.last.x - pointer.grabbed.x, pointer.last.y - pointer.grabbed.y) > Theme.paddingSmall
         onTriggered: {
             layer.paper.scrollDrawingDrag(pointer.last.y)
             pointer.updatePreview()
@@ -98,6 +123,19 @@ Item {
         property real dx: 0
         property real dy: 0
 
+        function previewOffset(index, frame) {
+            if (mode === "move")
+                return Qt.point(dx, dy)
+            if (mode !== "resize" || index === 0)
+                return Qt.point(0, 0)
+            if (index === 2)
+                return Qt.point(dx, dy)
+            var from = frame[0], to = frame[index]
+            var u = to.x - from.x, v = to.y - from.y, length = u * u + v * v
+            var scale = length ? (dx * u + dy * v) / length : 0
+            return Qt.point(scale * u, scale * v)
+        }
+
         function clear() {
             mode = ""
             start = null
@@ -106,22 +144,26 @@ Item {
             border.requestPaint()
         }
         function updatePreview() {
-            dx = last.x - grabbed.x
-            dy = last.y - grabbed.y + (layer.crossPages && mode === "move" ? layer.paper.verticalOffset - initialOffset : 0)
+            var x = last.x - grabbed.x, y = last.y - grabbed.y
+            var delta = mode === "resize" ? layer.resizeOffset(x, y) : Qt.point(x, y)
+            dx = delta.x
+            dy = delta.y + (layer.crossPages && mode === "move" ? layer.paper.verticalOffset - initialOffset : 0)
             border.requestPaint()
         }
         onPressed: {
-            if (layer.drawing.rotate && layer.gripAt(mouse.x, mouse.y, layer.rotation)) {
+            var radius = Theme.itemSizeExtraSmall * 0.43
+            var cornerRadius = Math.min(radius, Math.max(Theme.paddingSmall,
+                layer.distance(layer.corner.x - layer.centre.x, layer.corner.y - layer.centre.y) * 0.65))
+            if (layer.drawing.rotate && layer.gripAt(mouse.x, mouse.y, layer.rotation, radius)) {
                 mode = "rotate"
                 anchor = layer.rotation
-            } else if (layer.drawing.canResize && layer.gripAt(mouse.x, mouse.y, layer.corner)) {
+            } else if (layer.drawing.canResize && layer.gripAt(mouse.x, mouse.y, layer.corner, cornerRadius)) {
                 mode = "resize"
                 anchor = layer.corner
-            } else if (layer.drawing.canMove
-                       && (layer.insideFrame(mouse.x, mouse.y) || layer.gripAt(mouse.x, mouse.y, layer.centre))) {
+            } else if (layer.drawing.canMove && (layer.hitBody(mouse.x, mouse.y)
+                       || layer.gripAt(mouse.x, mouse.y, layer.centre, radius))) {
                 mode = "move"
-                // Word shapes can treat a centre press as text editing.
-                anchor = layer.crossPages ? layer.topEdge : layer.centre
+                anchor = layer.centre
             } else {
                 mouse.accepted = false
                 return
@@ -143,9 +185,11 @@ Item {
         onReleased: {
             var xDelta = mouse.x - grabbed.x, yDelta = mouse.y - grabbed.y
             var origin = start, action = mode
-            var finger = origin && layer.crossPages && action === "move" ? layer.paper.pointFromOverlay(mouse.x, mouse.y) : null
+            var finger = origin && layer.crossPages && action === "move"
+                ? layer.paper.pointFromOverlay(mouse.x, mouse.y, true) : null
             var destination = finger ? finger.page : origin ? origin.page : -1
-            var end = origin && layer.paper.pointOnOverlayPage(destination, anchor.x + xDelta, anchor.y + yDelta)
+            var delta = action === "resize" ? layer.resizeOffset(xDelta, yDelta) : Qt.point(xDelta, yDelta)
+            var end = origin && layer.paper.pointOnOverlayPage(destination, anchor.x + delta.x, anchor.y + delta.y)
             var distance = Math.abs(xDelta) + Math.abs(yDelta)
             if (layer.crossPages && action === "move")
                 distance += Math.abs(layer.paper.verticalOffset - initialOffset)

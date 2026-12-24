@@ -1,5 +1,16 @@
 # OfficeFish version history
 
+## 0.2.20
+
+- Keep the OfficeFish title and launch actions above the recent-files list.
+- Move PDF shapes and lines with the selector and apply fill colour to
+  selected PDF shapes.
+- Move and resize charts in spreadsheets using their native cell anchors.
+- Move inline and floating word-processing pictures between pages in
+  continuous view. Resize pictures proportionally with the corner handle.
+- Use native Sailfish back navigation for Tools submenus. Keep the editing
+  toolbar in place and accept taps anywhere on the Tools and Format buttons.
+
 ## 0.2.19
 
 - Insert text boxes and move or resize selected drawings in editable PDFs.

@@ -8,6 +8,7 @@ Column {
     property bool canSave
     property bool source
     property bool pdf
+    property bool showFormatting
     property bool formatting
     property bool canSelectObjects
     property bool canDelete
@@ -50,12 +51,10 @@ Column {
     Row {
         id: quick
         width: parent.width
-        visible: actions.editing && (!actions.source || actions.canDelete)
+        visible: actions.editing
         height: visible ? Theme.itemSizeExtraSmall : 0
-        readonly property int count: 2 + (actions.canSelectObjects ? 1 : 0) + (actions.formatting ? 4 : 0)
-                                     + (actions.canDelete || !actions.source ? 1 : 0)
-        readonly property real buttonWidth: (width - (actions.formatting ? sizeButton.width : 0))
-            / (count - (actions.formatting ? 1 : 0))
+        readonly property int iconCount: 3 + (actions.canSelectObjects ? 1 : 0) + (actions.showFormatting ? 3 : 0)
+        readonly property real buttonWidth: (width - sizeButton.width) / iconCount
 
         EditorIconButton {
             objectName: "selectObject"
@@ -69,7 +68,7 @@ Column {
             onClicked: actions.toggleSelection()
         }
         Repeater {
-            model: actions.formatting ? [{label:"B", name:"Bold", command:"setBold"},
+            model: actions.showFormatting ? [{label:"B", name:"Bold", command:"setBold"},
                 {label:"I", name:"Italic", command:"setItalic"},
                 {label:"U", name:"Underline", command:"setUnderline"}] : []
             delegate: CompactButton {
@@ -81,7 +80,7 @@ Column {
                 bold: index === 0
                 italic: index === 1
                 underline: index === 2
-                enabled: actions.ready
+                enabled: actions.ready && actions.formatting
                 onClicked: actions.change(modelData.command, !primary)
             }
         }
@@ -89,8 +88,8 @@ Column {
             id: sizeButton
             width: visible ? quick.width * 0.23 : 0
             height: quick.height
-            visible: actions.formatting
-            enabled: actions.ready
+            visible: actions.showFormatting
+            enabled: actions.ready && actions.formatting
             small: true
             text: actions.format.FontSize ? "%1 pt ▾".arg(Math.round(actions.format.FontSize * 10) / 10) : "Size ▾"
             Accessible.name: "Font size"
@@ -109,7 +108,6 @@ Column {
             width: quick.buttonWidth
             height: quick.height
             glyph: "delete"
-            visible: actions.canDelete || !actions.source
             Accessible.name: "Delete selection"
             enabled: actions.ready && actions.canDelete
             onClicked: actions.deleteSelection()
@@ -132,6 +130,7 @@ Column {
 
         CompactButton {
             objectName: "openTools"
+            keepTouch: true
             width: command.width / 2
             height: parent.height
             text: qsTranslate("OfficeFish", "Tools")
@@ -140,6 +139,7 @@ Column {
         }
         CompactButton {
             objectName: "openFormat"
+            keepTouch: true
             width: command.width / 2
             height: parent.height
             text: actions.source ? actions.saveText : actions.pdf ? "Comments" : qsTranslate("OfficeFish", "Format")

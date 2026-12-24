@@ -7,8 +7,6 @@ Item {
     property Component panel
     property real inset
     property real slide: 0
-    property bool canGoBack: false
-    signal goBack()
     signal dismiss()
     visible: panel !== null
     enabled: visible
@@ -58,8 +56,8 @@ Item {
             }
 
             Label {
-                anchors.left: backButton.visible ? backButton.right : parent.left
-                anchors.leftMargin: backButton.visible ? Theme.paddingSmall : Theme.horizontalPageMargin
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.horizontalPageMargin
                 anchors.right: closeDrawer.left
                 anchors.rightMargin: Theme.paddingSmall
                 anchors.verticalCenter: parent.verticalCenter
@@ -89,18 +87,6 @@ Item {
                 onCanceled: drawer.slide = 0
             }
             CompactButton {
-                id: backButton
-                objectName: "backEditorDrawer"
-                visible: drawer.canGoBack
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.paddingSmall
-                anchors.verticalCenter: parent.verticalCenter
-                text: "‹"
-                labelSize: Theme.fontSizeLarge
-                Accessible.name: "Back"
-                onClicked: drawer.goBack()
-            }
-            CompactButton {
                 id: closeDrawer
                 objectName: "dismissEditorDrawer"
                 anchors.right: parent.right
@@ -122,24 +108,6 @@ Item {
             anchors.bottom: parent.bottom
             width: parent.width
             sourceComponent: drawer.panel
-        }
-    }
-
-    // This drawer lives inside the document page, so a native page pop would close
-    // the document. Use the same forward swipe from the left edge inside the drawer.
-    MouseArea {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: Theme.paddingMedium
-        enabled: drawer.canGoBack
-        preventStealing: true
-        property point start
-        onPressed: start = Qt.point(mouse.x, mouse.y)
-        onReleased: {
-            var dx = mouse.x - start.x, dy = mouse.y - start.y
-            if (dx >= Theme.itemSizeExtraSmall && dx > Math.abs(dy))
-                drawer.goBack()
         }
     }
 }

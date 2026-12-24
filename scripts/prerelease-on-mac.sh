@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=7112d37142d3079ffedffe7eb31f27a8cb3cc354
+base=b56f83e363c5d55f7eed1bb300739d12eb89c4f6
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,9 +79,10 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Fixes PDF text-box insertion and object editing, adds selection clipboard
-actions and a delete button, and improves command search, page and slide
-reordering, the home page and recovery draft management.
+Improves PDF drawing movement and fill colour, spreadsheet chart movement,
+and Word and OpenDocument picture movement and resizing. Home keeps its
+heading visible. Tool submenus use Sailfish page navigation and the editor
+toolbar keeps a consistent layout during editing.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)

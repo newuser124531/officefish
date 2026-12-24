@@ -1,10 +1,13 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 
-BackgroundItem {
+Item {
     id: control
     property alias text: caption.text
     property bool primary: false
+    property bool keepTouch: false
+    readonly property bool highlighted: pointer.pressed && pointer.containsMouse
+    signal clicked()
     property bool small: false
     property color labelColour: highlighted || primary ? Theme.highlightColor : Theme.primaryColor
     property int labelSize: small ? Theme.fontSizeExtraSmall : Theme.fontSizeSmall
@@ -19,12 +22,17 @@ BackgroundItem {
     opacity: enabled ? 1 : Theme.opacityLow
     Accessible.role: Accessible.Button
     Accessible.name: text
+    Accessible.onPressAction: if (enabled) clicked()
+    activeFocusOnTab: enabled
+    Keys.onReturnPressed: if (enabled) clicked()
+    Keys.onSpacePressed: if (enabled) clicked()
 
     Rectangle {
         anchors.fill: parent
         anchors.margins: Theme.paddingSmall / 2
         radius: Theme.paddingMedium
-        color: control.primary ? Theme.rgba(Theme.highlightBackgroundColor, 0.22) : "transparent"
+        color: control.primary || control.highlighted
+               ? Theme.rgba(Theme.highlightBackgroundColor, control.highlighted ? 0.45 : 0.22) : "transparent"
         border.width: control.primary ? 1 : 0
         border.color: Theme.rgba(Theme.highlightColor, 0.5)
     }
@@ -40,5 +48,11 @@ BackgroundItem {
         color: control.labelColour
         elide: Text.ElideRight
         textFormat: Text.PlainText
+    }
+    MouseArea {
+        id: pointer
+        anchors.fill: parent
+        preventStealing: control.keepTouch
+        onClicked: control.clicked()
     }
 }

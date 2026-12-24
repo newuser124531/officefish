@@ -131,7 +131,6 @@ ApplicationWindow {
             property Component activePanel: null
             readonly property bool wordEditing: editing && doc.kind === "word"
             property bool selectingObjects: false
-            property string toolCategory: ""
             readonly property bool objectSelected: pdf ? !!doc.pdfObjectSelected : (doc.drawings || []).length > 0
             readonly property bool textSelected: source ? sourceEditor.hasSelection : (doc.selection || []).length > 0 || !!doc.pdfTextSelected
             readonly property bool cellSelected: sheet && !objectSelected && !!doc.cellAddress
@@ -337,6 +336,8 @@ ApplicationWindow {
                 var restore = resumeTyping && resumeTypingFromPanel
                 resumeTypingFromPanel = false
                 activePanel = null
+                if (pageStack.currentPage && pageStack.currentPage.officeToolSubmenu)
+                    pageStack.pop(page)
                 if (!restore || status !== PageStatus.Active || !editing)
                     return
                 if (source)
@@ -421,7 +422,7 @@ ApplicationWindow {
                         add("wordTools" + category, category + " tools", "Text documents",
                             editable && (category !== "Table" || !!(doc.structure || {}).inTable),
                             category === "Table" ? "Place the cursor inside a table" : editReason,
-                            function() { toolCategory = category; openPanel(category, toolsPage) })
+                            function() { openWordTools(category, category) })
                     })
                 }
                 edit("undo", "Undo", "Editing", editable && !!doc.canUndo && !source, "No document edit to undo")
@@ -531,9 +532,14 @@ ApplicationWindow {
                     office.edit("clearPdfObject", [])
             }
 
-            function backToWordTools() {
-                toolCategory = ""
-                openPanel(qsTranslate("OfficeFish", "Tools"), wordToolsMenu)
+            function openToolSubmenu(title, content, category) {
+                pageStack.push(toolSubmenu, {heading:title, controls:content, category:category || ""})
+            }
+
+            function openWordTools(title, category) {
+                if (!activePanel)
+                    openEditingTools()
+                openToolSubmenu(title, toolsPage, category)
             }
 
             function selectionAction(action) {
@@ -602,7 +608,6 @@ ApplicationWindow {
 
             function leaveEditing() {
                 selectingObjects = false
-                toolCategory = ""
                 endCell()
                 inkMode = ""
                 placement = ""
@@ -622,10 +627,7 @@ ApplicationWindow {
                     return
                 }
                 if (activePanel) {
-                    if (activePanel === toolsPage && !!toolCategory)
-                        backToWordTools()
-                    else
-                        hidePanel()
+                    hidePanel()
                     return
                 }
                 if (office.busy)
@@ -1351,7 +1353,6 @@ ApplicationWindow {
                 sheetPositions = ({})
                 pendingRestore = null
                 selectingObjects = false
-                toolCategory = ""
                 editAfterReflow = false
                 restoringSheet = false
                 restoreInProgress = !!doc.path && doc.path !== editOnOpenPath
@@ -1728,10 +1729,7 @@ ApplicationWindow {
                             }
                             delegate: ToolRow {
                                 title: modelData === "Header" ? "Header and footer" : modelData
-                                onClicked: {
-                                    page.toolCategory = modelData
-                                    page.openPanel(title, toolsPage)
-                                }
+                                onClicked: page.openWordTools(title, modelData)
                             }
                         }
                         Loader { width: parent.width; sourceComponent: clipboardTools }
@@ -1740,6 +1738,32 @@ ApplicationWindow {
                 }
             }
             Component { id: objectCommandPage; ObjectTools { slideIndex: page.slide ? page.pageIndex : -1; drawConnector: page.beginConnector } }
+            Component {
+                id: toolSubmenu
+                Page {
+                    id: sub
+                    property bool officeToolSubmenu: true
+                    property string heading
+                    property string category
+                    property Component controls
+                    allowedOrientations: Orientation.All
+
+                    PageHeader {
+                        id: submenuHeader
+                        anchors.top: parent.top
+                        anchors.topMargin: page.topInset
+                        title: sub.heading
+                    }
+                    Loader {
+                        anchors.top: submenuHeader.bottom
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        sourceComponent: sub.controls
+                        onLoaded: if (sub.category)
+                            item.ribbonTab = sub.category
+                    }
+                }
+            }
             Component { id: commandSearch; CommandSearch {} }
             Component {
                 id: clipboardTools
@@ -1755,7 +1779,7 @@ ApplicationWindow {
                 id: sourceTools
                 Column {
                     Loader { width: parent.width; sourceComponent: clipboardTools }
-                    ToolRow { title: "Diagnostics"; onClicked: page.openPanel(title, diagnosticsPanel) }
+                    ToolRow { title: "Diagnostics"; onClicked: page.openToolSubmenu(title, diagnosticsPanel) }
                 }
             }
             Component { id: workbookDataPage; WorkbookDataPage {} }
@@ -1775,7 +1799,6 @@ ApplicationWindow {
                 ToolsPage {
                     pageIndex: page.pageIndex
                     revealWorkbookSelection: function() { page.findingCellComment = true }
-                    ribbonTab: page.doc.kind === "word" ? page.toolCategory : ""
                     selectionMenu: page.sheet || page.doc.format === "txt" ? clipboardTools : null
                     drawOnDocument: function(signature) {
                         page.hidePanel()
@@ -2917,6 +2940,7 @@ ApplicationWindow {
 
             Column {
                 id: documentFooter
+                z: 9
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Theme.paddingSmall
                 width: parent.width
@@ -3020,54 +3044,48 @@ ApplicationWindow {
                     onClicked: office.edit("copyText", [])
                 }
 
-                Item {
-                    id: lowerActions
+                DocumentActions {
+                    id: actionBar
                     width: parent.width
-                    height: actionBar.visible ? actionBar.implicitHeight : 0
-                }
-            }
-
-            DocumentActions {
-                id: actionBar
-                parent: lowerActions
-                width: parent.width
-                visible: page.opened && !page.composing && (!page.doc.readOnly || page.doc.pdfCanEdit)
-                editing: page.editing
-                ready: page.opened && !office.busy && !page.composing && (!page.doc.readOnly || page.doc.pdfCanEdit)
-                canSave: page.opened && !office.busy
-                source: page.source
-                pdf: page.pdf
-                formatting: page.pdf ? !!page.doc.pdfTyping : page.canFormat
-                canSelectObjects: !page.source && !page.doc.delimited && page.doc.format !== "txt"
-                selecting: page.selectingObjects
-                saveText: page.doc.copyRequired ? "Save copy" : qsTranslate("OfficeFish", "Save")
-                format: page.doc.formatting || ({})
-                canUndo: page.source ? sourceEditor.canUndo : !!page.doc.canUndo
-                canRedo: page.source ? sourceEditor.canRedo : !!page.doc.canRedo
-                canDelete: page.canDeleteSelection
-                onDeleteSelection: page.withCommittedCell(function() { page.selectionAction("delete") })
-                onEdit: page.startEditing()
-                onSave: page.saveDocument()
-                onTools: page.withCommittedCell(page.openEditingTools)
-                onShowFormat: page.withCommittedCell(function() { page.runCommand("format") })
-                onShowComments: page.openPanel("Comments", pdfCommentsMenu)
-                onPickSize: page.withCommittedCell(page.chooseQuickSize)
-                onToggleSelection: page.withCommittedCell(page.toggleObjectSelector)
-                onChange: {
-                    Qt.inputMethod.commit()
-                    var editCommand = command
-                    var next = value
-                    page.withCommittedCell(function() { office.edit(editCommand, [next]) })
-                }
-                onUndo: {
-                    Qt.inputMethod.commit()
-                    if (page.source) sourceEditor.undoText()
-                    else page.withCommittedCell(function() { office.edit("undo", []) })
-                }
-                onRedo: {
-                    Qt.inputMethod.commit()
-                    if (page.source) sourceEditor.redoText()
-                    else page.withCommittedCell(function() { office.edit("redo", []) })
+                    visible: page.opened && (page.editing || !page.doc.readOnly || page.doc.pdfCanEdit)
+                    editing: page.editing
+                    ready: page.opened && !office.busy && !page.composing && (!page.doc.readOnly || page.doc.pdfCanEdit)
+                    canSave: page.opened && !office.busy
+                    source: page.source
+                    pdf: page.pdf
+                    showFormatting: page.pdf || page.canFormat
+                    formatting: page.pdf ? !!page.doc.pdfTyping : page.canFormat
+                    canSelectObjects: !page.source && !page.doc.delimited && page.doc.format !== "txt"
+                    selecting: page.selectingObjects
+                    saveText: page.doc.copyRequired ? "Save copy" : qsTranslate("OfficeFish", "Save")
+                    format: page.doc.formatting || ({})
+                    canUndo: page.source ? sourceEditor.canUndo : !!page.doc.canUndo
+                    canRedo: page.source ? sourceEditor.canRedo : !!page.doc.canRedo
+                    canDelete: page.canDeleteSelection
+                    onDeleteSelection: page.withCommittedCell(function() { page.selectionAction("delete") })
+                    onEdit: page.startEditing()
+                    onSave: page.saveDocument()
+                    onTools: page.withCommittedCell(page.openEditingTools)
+                    onShowFormat: page.withCommittedCell(function() { page.openPanel(qsTranslate("OfficeFish", "Format"), formatPage) })
+                    onShowComments: page.openPanel("Comments", pdfCommentsMenu)
+                    onPickSize: page.withCommittedCell(page.chooseQuickSize)
+                    onToggleSelection: page.withCommittedCell(page.toggleObjectSelector)
+                    onChange: {
+                        Qt.inputMethod.commit()
+                        var editCommand = command
+                        var next = value
+                        page.withCommittedCell(function() { office.edit(editCommand, [next]) })
+                    }
+                    onUndo: {
+                        Qt.inputMethod.commit()
+                        if (page.source) sourceEditor.undoText()
+                        else page.withCommittedCell(function() { office.edit("undo", []) })
+                    }
+                    onRedo: {
+                        Qt.inputMethod.commit()
+                        if (page.source) sourceEditor.redoText()
+                        else page.withCommittedCell(function() { office.edit("redo", []) })
+                    }
                 }
             }
 
@@ -3275,12 +3293,12 @@ ApplicationWindow {
                     pageStack.push(pdfFormPage, {editing:true})
                 } else if (name === "format") {
                     office.edit("formatDetails", [])
-                    openPanel("PDF text format", pdfTextFormatPanel)
+                    openToolSubmenu("PDF text format", pdfTextFormatPanel)
                 } else if (name === "pages") {
                     hidePanel()
                     pageStack.push(organisePdfPages, {currentSlide:pageIndex})
                 } else if (name === "objects") {
-                    openPanel("PDF objects", pdfObjects)
+                    openToolSubmenu("PDF objects", pdfObjects)
                 } else {
                     openPanel("PDF tools", pdfTools)
                 }
@@ -3301,31 +3319,38 @@ ApplicationWindow {
 
             Component {
                 id: pdfObjects
-                Column {
-                    ToolRow { title: "Insert picture"; onClicked: { page.hidePanel(); pageStack.push(picturePicker) } }
-                    ToolRow { title: "Take a photo"; onClicked: { page.hidePanel(); page.takePicture() } }
-                    Repeater {
-                        model: [{label:"Rectangle", id:"rect"}, {label:"Ellipse", id:"ellipse"},
-                                {label:"Arrow", id:"rightArrow"}, {label:"Triangle", id:"triangle"}]
-                        delegate: ToolRow {
-                            title: modelData.label
-                            onClicked: {
-                                page.hidePanel()
-                                page.selectingObjects = true
-                                office.edit("pdfShape", [modelData.id, page.pageIndex])
+                SilicaFlickable {
+                    contentHeight: objectRows.height
+                    clip: true
+                    Column {
+                        id: objectRows
+                        width: parent.width
+                        ToolRow { title: "Insert picture"; onClicked: { page.hidePanel(); pageStack.push(picturePicker) } }
+                        ToolRow { title: "Take a photo"; onClicked: { page.hidePanel(); page.takePicture() } }
+                        Repeater {
+                            model: [{label:"Rectangle", id:"rect"}, {label:"Ellipse", id:"ellipse"},
+                                    {label:"Arrow", id:"rightArrow"}, {label:"Triangle", id:"triangle"}]
+                            delegate: ToolRow {
+                                title: modelData.label
+                                onClicked: {
+                                    page.hidePanel()
+                                    page.selectingObjects = true
+                                    office.edit("pdfShape", [modelData.id, page.pageIndex])
+                                }
                             }
                         }
+                        ToolRow {
+                            title: "Style and order selected object"
+                            enabled: !!page.doc.pdfDrawing
+                            onClicked: pageStack.push(pdfDrawingStyles)
+                        }
+                        ToolRow {
+                            title: "Delete selected object"
+                            enabled: page.canDeleteSelection
+                            onClicked: page.selectionAction("delete")
+                        }
                     }
-                    ToolRow {
-                        title: "Style and order selected object"
-                        enabled: !!page.doc.pdfDrawing
-                        onClicked: { page.hidePanel(); pageStack.push(pdfDrawingStyles) }
-                    }
-                    ToolRow {
-                        title: "Delete selected object"
-                        enabled: page.canDeleteSelection
-                        onClicked: page.selectionAction("delete")
-                    }
+                    VerticalScrollDecorator {}
                 }
             }
 
@@ -3355,7 +3380,7 @@ ApplicationWindow {
                         ToolRow {
                             title: "Style selected object"
                             visible: !!page.doc.pdfDrawing
-                            onClicked: { page.hidePanel(); pageStack.push(pdfDrawingStyles) }
+                            onClicked: pageStack.push(pdfDrawingStyles)
                         }
                         ToolRow {
                             title: "Rotate selected object"
@@ -3416,7 +3441,7 @@ ApplicationWindow {
                     ToolRow {
                         title: "Mark up selected text"
                         enabled: !!page.doc.pdfTextSelected
-                        onClicked: page.openPanel(title, pdfSelectionPanel)
+                        onClicked: page.openToolSubmenu(title, pdfSelectionPanel)
                     }
                     ToolRow { title: "Annotations"; onClicked: { page.hidePanel(); pageStack.push(pdfAnnotationPage) } }
                 }
@@ -3564,8 +3589,6 @@ ApplicationWindow {
                 inset: page.topInset
                 title: page.panelTitle
                 panel: page.activePanel
-                canGoBack: page.activePanel === toolsPage && !!page.toolCategory
-                onGoBack: page.backToWordTools()
                 onDismiss: page.hidePanel(true)
             }
         }

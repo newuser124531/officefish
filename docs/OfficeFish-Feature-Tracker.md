@@ -2,7 +2,14 @@
 
 **Baseline:** OfficeFish 0.2.3 and main at commit 59b41ee, reviewed on 22 December 2026. **Target:** a native Sailfish OS office suite with offline viewing, editing, creation and export. The tables retain that baseline. The reviews record implementation, acceptance checks and additions to the tracker.
 
-[0.2.19 review](#0219-review) · [0.2.17 review](#0217-review) · [0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+[0.2.20 review](#0220-review) · [0.2.19 review](#0219-review) · [0.2.17 review](#0217-review) · [0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+
+## 0.2.20 review
+
+| Workflow | Status | Acceptance |
+| --- | --- | --- |
+| PDF shape moves and fill, spreadsheet chart moves, and word-processing picture anchors | Verify | Save and reopen after each edit. Check undo, rotated pages, and protected objects. |
+| Home and editing controls | Verify | Confirm the home heading on launch, the full hit areas, and the native back swipe from a Tools submenu. |
 
 ## 0.2.19 review
 

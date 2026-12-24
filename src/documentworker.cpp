@@ -1327,18 +1327,24 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         const auto handle = move ? args.at(6).toString() : QString();
         const bool sheet = session_->kind == "sheet";
         const bool slide = session_->kind == "slide";
+        const bool word = session_->kind == "word";
         const bool keepRatio = move && args.at(7).toBool();
         const auto inBounds = [&](int pageIndex, const QPointF &point) {
             return QRectF(QPointF(0, 0), session_->pageSizes.value(pageIndex).toSizeF()).contains(point);
         };
         if (!inBounds(index, from) || !inBounds(destination, to) || (!move && !sheet)
                 || (move && session_->state.value("drawings").toList().isEmpty())
-                || (index != destination && (session_->kind != "word" || handle != "move"))) {
+                || (move && handle != "move" && handle != "resize" && handle != "rotate")
+                || (index != destination && (!word || handle != "move"))) {
             fail(QStringLiteral("Select an object and drag it to an available position."));
             return;
         }
-        if (slide && (handle == "move" || handle == "resize")) {
+        if (move && handle != "rotate" && slide) {
             error = run(engine, "transformOfficeFishSlideObject", {index, from.x(), from.y(), to.x(), to.y(), handle, keepRatio});
+        } else if (move && handle != "rotate" && word) {
+            error = run(engine, "transformOfficeFishWordObject", {index, from.x(), from.y(), to.x(), to.y(), destination, handle, keepRatio});
+        } else if (move && handle != "rotate" && sheet) {
+            error = run(engine, "transformOfficeFishSheetObject", {from.x(), from.y(), to.x(), to.y(), handle, keepRatio});
         } else {
             auto sendMouse = [&](int type, int pageIndex, const QPointF &point) {
                 const bool constrain = type != 0 && keepRatio;

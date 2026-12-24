@@ -218,6 +218,7 @@ git -C "$engine_source" apply "$project/packaging/patches/converter-process.patc
 git -C "$engine_source" apply "$project/packaging/patches/offline-tools.patch" "$project/packaging/patches/editor-interactions.patch"
 git -C "$engine_source" apply "$project/packaging/patches/pdf-direct-editing.patch"
 git -C "$engine_source" apply "$project/packaging/patches/selection-editing.patch"
+git -C "$engine_source" apply "$project/packaging/patches/drawing-tracks.patch"
 cp "$project/packaging/harbour-officefish.spec" "$rpm_top/SPECS/"
 # Use the same source layout for a release ZIP or a Git checkout.
 tar -czf "$rpm_top/SOURCES/OfficeFish-$version.tar.gz" -C "$project" \

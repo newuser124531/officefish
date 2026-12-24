@@ -112,10 +112,66 @@ Page {
     Component { id: languages; LanguagePage {} }
     Component { id: licencesPage; LicencesPage {} }
 
+    Column {
+        anchors.top: parent.top
+        anchors.topMargin: !home.isLandscape && Screen.hasCutouts ? Screen.topCutout.height : 0
+        id: libraryHeader
+        width: home.width
+        PageHeader { title: "OfficeFish" }
+        Label {
+            x: Theme.horizontalPageMargin
+            width: parent.width - 2 * x
+            visible: !!office.interruptedOpen && !home.openNoticeDismissed
+            text: visible ? "OfficeFish stopped while opening %1.".arg(office.interruptedOpen) : ""
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: Theme.highlightColor
+            font.pixelSize: Theme.fontSizeSmall
+        }
+        ToolRow {
+            title: "Dismiss"
+            visible: !!office.interruptedOpen && !home.openNoticeDismissed
+            onClicked: home.openNoticeDismissed = true
+        }
+        Row {
+            x: Theme.horizontalPageMargin
+            width: parent.width - 2 * x
+            spacing: Theme.paddingSmall
+            CompactButton {
+                width: (parent.width - parent.spacing) / 2
+                height: Theme.itemSizeMedium
+                labelSize: Theme.fontSizeSmall
+                primary: true
+                text: qsTranslate("OfficeFish", "Open file")
+                enabled: !office.busy
+                onClicked: pageStack.push(picker)
+            }
+            CompactButton {
+                width: (parent.width - parent.spacing) / 2
+                height: Theme.itemSizeMedium
+                labelSize: Theme.fontSizeSmall
+                text: qsTranslate("OfficeFish", "Create document")
+                enabled: !office.busy
+                onClicked: pageStack.push(newFile)
+            }
+        }
+        ToolRow {
+            visible: office.recoveryFiles.length > 0
+            title: qsTranslate("OfficeFish", "Recovery drafts")
+            detail: String(office.recoveryFiles.length)
+            onClicked: pageStack.push(recovery)
+        }
+        Item { width: parent.width; height: Theme.paddingMedium }
+        SectionTitle { text: qsTranslate("OfficeFish", "Recent files"); visible: launcher.count > 0 }
+    }
+
     SilicaListView {
         id: launcher
         objectName: "recentFiles"
-        anchors.fill: parent
+        anchors.top: libraryHeader.bottom
+        anchors.bottom: parent.bottom
+        width: parent.width
+        clip: true
         model: office.recentFiles
         PullDownMenu {
             MenuItem {
@@ -132,55 +188,6 @@ Page {
                 onClicked: pageStack.push(languages)
             }
             MenuItem { text: qsTranslate("OfficeFish", "About"); onClicked: pageStack.push(aboutPage) }
-        }
-        header: Column {
-            width: launcher.width
-            PageHeader { title: "OfficeFish" }
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                visible: !!office.interruptedOpen && !home.openNoticeDismissed
-                text: visible ? "OfficeFish stopped while opening %1.".arg(office.interruptedOpen) : ""
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                color: Theme.highlightColor
-                font.pixelSize: Theme.fontSizeSmall
-            }
-            ToolRow {
-                title: "Dismiss"
-                visible: !!office.interruptedOpen && !home.openNoticeDismissed
-                onClicked: home.openNoticeDismissed = true
-            }
-            Row {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                spacing: Theme.paddingSmall
-                CompactButton {
-                    width: (parent.width - parent.spacing) / 2
-                    height: Theme.itemSizeMedium
-                    labelSize: Theme.fontSizeSmall
-                    primary: true
-                    text: qsTranslate("OfficeFish", "Open file")
-                    enabled: !office.busy
-                    onClicked: pageStack.push(picker)
-                }
-                CompactButton {
-                    width: (parent.width - parent.spacing) / 2
-                    height: Theme.itemSizeMedium
-                    labelSize: Theme.fontSizeSmall
-                    text: qsTranslate("OfficeFish", "Create document")
-                    enabled: !office.busy
-                    onClicked: pageStack.push(newFile)
-                }
-            }
-            ToolRow {
-                visible: office.recoveryFiles.length > 0
-                title: qsTranslate("OfficeFish", "Recovery drafts")
-                detail: String(office.recoveryFiles.length)
-                onClicked: pageStack.push(recovery)
-            }
-            Item { width: parent.width; height: Theme.paddingMedium }
-            SectionTitle { text: qsTranslate("OfficeFish", "Recent files"); visible: launcher.count > 0 }
         }
         delegate: BackgroundItem {
             width: launcher.width

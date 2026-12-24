@@ -1,0 +1,189 @@
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -125,6 +125,23 @@
+ 		global.IsLocked = false;
+ 	}
+ 	return e;
++}
++
++// Start with the selected object instead of running hit testing again at a
++// synthetic press point. The editor tracks keep the shape's native anchors.
++function officeFishTrackDrawing(drawing, controller, page, start, end, handle, keepRatio) {
++	var event = new AscCommon.CMouseEventHandler();
++	event.ShiftKey = event.shiftKey = keepRatio;
++	if (handle === "move") {
++		var move = drawing.createMoveTrack();
++		move.track(end.x - start.x, end.y - start.y, page);
++		return move;
++	}
++	var direction = drawing.getCardDirectionByNum(4);
++	var resize = drawing.createResizeTrack(direction, controller);
++	var coefficients = drawing.getResizeCoefficients(4, end.x, end.y, []);
++	resize.track(coefficients.kd1, coefficients.kd2, event, end.x, end.y);
++	return resize;
+ }
+ 
+ function rgbColor(hex) {
+@@ -2230,6 +2247,40 @@
+ 		pageChanged(page);
+ 	};
+ 
++	// Word keeps both inline and floating pictures anchored to paragraphs. Use
++	// the same commit states as the SDK so an undo covers the entire move.
++	engine["transformOfficeFishWordObject"] = function (page, x1, y1, x2, y2, destination, handle, keepRatio) {
++		var item = editor.selectedDrawings()[0];
++		if (isPresentation || !item || item.page !== page)
++			throw new Error("Select a picture or shape on this page.");
++		var controller = editor.drawingController(), drawing = item.drawing;
++		var anchor = drawing.GetParaDrawing && drawing.GetParaDrawing();
++		if (!anchor || (handle === "move" ? !drawing.canMove() : !drawing.canResize()))
++			throw new Error("This object cannot be moved or resized.");
++		if (logicDocument.Document_Is_SelectionLocked(AscCommon.changestype_Drawing_Props))
++			throw new Error("This object is locked.");
++		engine["finishComposingText"]();
++		controller.resetTrackState();
++		try {
++			if (handle === "move" && anchor.Is_Inline()) {
++				var inline = new AscFormat.PreMoveInlineObject(controller, drawing, true, true, page, x1, y1);
++				controller.changeCurrentState(inline);
++				controller.OnMouseMove(mouseEvent(1, 1, false, false), x2, y2, destination);
++				controller.OnMouseUp(mouseEvent(2, 1, false, false), x2, y2, destination);
++			} else {
++				var track = officeFishTrackDrawing(drawing, controller, destination, {x:x1, y:y1}, {x:x2, y:y2}, handle, keepRatio);
++				controller.addTrackObject(track);
++				var state = handle === "move" ? new AscFormat.MoveState(controller, drawing, x1, y1)
++					: new AscFormat.RotateState(controller, drawing);
++				state.onMouseUp(mouseEvent(2, 1, false, keepRatio), x2, y2, destination);
++			}
++		} finally {
++			controller.resetTrackState();
++		}
++		pageChanged(page);
++		pageChanged(destination);
++	};
++
+ 	// Selects from the start to the end point (page coordinates, mm): selection handles.
+ 	// The old selection goes first, so pressing on it doesn't start dragging its text.
+ 	engine["select"] = function (startPage, startX, startY, endPage, endX, endY) {
+@@ -5400,6 +5451,28 @@
+ 		return controller.getSelectedArray().map(function (drawing) { return { drawing: drawing, page: 0 }; });
+ 	}
+ 
++	engine["transformOfficeFishSheetObject"] = edit(function (x1, y1, x2, y2, handle, keepRatio) {
++		var controller = drawingController();
++		var drawing = view().isSelectOnShape && controller.selectedObjects[0];
++		if (!drawing || (handle === "move" ? !drawing.canMove() : !drawing.canResize()))
++			throw new Error("Select a movable chart, picture or shape.");
++		engine["finishComposingText"]();
++		if (controller.checkSelectedObjectsProtection(true))
++			throw new Error("This worksheet protects its objects.");
++		var applied = false, accepting = true;
++		controller.checkSelectedObjectsAndCallback(function () {
++			if (!accepting)
++				return;
++			var track = officeFishTrackDrawing(drawing, controller, 0, {x:x1, y:y1}, {x:x2, y:y2}, handle, keepRatio);
++			// The track commits the cell anchors as well as the drawing transform.
++			track.trackEnd(false);
++			applied = true;
++		}, [], false, AscDFH.historydescription_CommonDrawings_EndTrack);
++		accepting = false;
++		if (!applied)
++			throw new Error("The worksheet could not change this object.");
++	});
++
+ 	// Frames of all drawings on the sheet, so the app knows which taps are for them
+ 	function drawingObjects() {
+ 		return view().objectRender.getDrawingObjects().filter(function (object) {
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -869,6 +869,8 @@
+ 				frame.points[point + 1] = displayed[1];
+ 			}
+ 			var shape = shapes[index] && shapes[index].drawing;
++			frame.canMove = canTrackPdfDrawing(shape, "move");
++			frame.canResize = canTrackPdfDrawing(shape, "resize");
+ 			frame.preserveAspect = !!(shape && shape.isImage && shape.isImage());
+ 			delete frame.rotate; // PDFs rotate from the Tools menu.
+ 		});
+@@ -1112,6 +1114,18 @@
+ 		return !api.isViewMode && (api.canEdit() || api.restrictions === Asc.c_oAscRestrictionType.OnlyForms);
+ 	}
+ 
++	// OnlyForms also disables SDK drawing handles. The native selector
++	// checks the object's own geometry locks separately from that UI mode.
++	function canTrackPdfDrawing(drawing, handle) {
++		if (!drawing || !canEditPdfObjects() || (drawing.IsLocked && drawing.IsLocked())
++			|| (drawing.IsEditFieldShape && drawing.IsEditFieldShape()))
++			return false;
++		var move = handle === "move";
++		var track = move ? drawing.createMoveTrack : drawing.createResizeTrack;
++		var locked = move ? drawing.getNoMove : drawing.getNoResize;
++		return !!track && (!locked || !locked.call(drawing));
++	}
++
+ 	function objectAction(target, description, change, removing) {
+ 		var page = target.GetPage(), info = doc.GetPageInfo(page);
+ 		if (!canEditPdfObjects() || !info || info.IsDeleteLock()
+@@ -1163,29 +1177,23 @@
+ 			});
+ 			return;
+ 		}
+-		var xfrm = object.spPr && object.spPr.xfrm;
+-		if (!xfrm || (handle === "move" ? !object.canMove() : !object.canResize()))
++		if (!canTrackPdfDrawing(object, handle))
+ 			throw new Error("This object's geometry cannot be changed.");
+-		var a = nativePoint(page, x1, y1).map(function (coordinate) { return coordinate * PT_TO_MM; });
+-		var b = nativePoint(page, x2, y2).map(function (coordinate) { return coordinate * PT_TO_MM; });
+-		var dirX = b[0] - a[0], dirY = b[1] - a[1];
+-		objectAction(object, AscDFH.historydescription_CommonDrawings_EndTrack, function () {
+-			if (handle === "move") {
+-				xfrm.setOffX(xfrm.offX + dirX);
+-				xfrm.setOffY(xfrm.offY + dirY);
+-			} else {
+-				var matrix = AscCommon.global_MatrixTransformer.Invert(object.transform);
+-				var width = Math.max(1, xfrm.extX + matrix.TransformPointX(b[0], b[1]) - matrix.TransformPointX(a[0], a[1]));
+-				var height = Math.max(1, xfrm.extY + matrix.TransformPointY(b[0], b[1]) - matrix.TransformPointY(a[0], a[1]));
+-				if (keepRatio && xfrm.extX > 0 && xfrm.extY > 0) {
+-					var scale = Math.max(width / xfrm.extX, height / xfrm.extY);
+-					width = xfrm.extX * scale;
+-					height = xfrm.extY * scale;
+-				}
+-				xfrm.setExtX(width);
+-				xfrm.setExtY(height);
+-			}
+-		});
++		var pageInfo = doc.GetPageInfo(page);
++		if (!pageInfo || pageInfo.IsDeleteLock() || doc.IsSelectionLocked(AscCommon.changestype_Drawing_Props, page))
++			throw new Error("This object is locked.");
++		finishComposing();
++		var from = nativePoint(page, x1, y1), to = nativePoint(page, x2, y2);
++		var a = {x:from[0] * PT_TO_MM, y:from[1] * PT_TO_MM};
++		var b = {x:to[0] * PT_TO_MM, y:to[1] * PT_TO_MM};
++		var controller = doc.GetController();
++		var track = officeFishTrackDrawing(object, controller, page, a, b, handle, keepRatio);
++		controller.resetTrackState();
++		controller.addTrackObject(track);
++		viewer.currentPage = page;
++		// This is also the PDF SDK's commit path for connectors and vector annotations.
++		new AscFormat.RotateState(controller, object).onMouseUp(mouseEvent(2, 1, false, keepRatio), b.x, b.y, page);
++		state["dirtyPages"][page] = true;
+ 	};
+ 
+ 	engine["rotatePdfField"] = function (degrees) {
+@@ -1966,7 +1974,15 @@
+ 	}
+ 	engine["drawingColors"] = function () { return drawingColorsJson(selectedShapes()); };
+ 	// A color as "RRGGBB", "" for none
+-	engine["setShapeFill"] = shapeCommand(function (hex) { api.ShapeApply(shapeFill(hex)); });
++	engine["setShapeFill"] = function (hex) {
++		var item = selectedShapes()[0], drawing = item && item.drawing;
++		if (!drawing || !drawing.changeFill)
++			throw new Error("Select a shape that supports fill colour.");
++		var fill = shapeFill(hex).fill;
++		objectAction(drawing, AscDFH.historydescription_CommonDrawings_EndTrack, function () {
++			drawing.changeFill(fill);
++		});
++	};
+ 	engine["setShapeOutline"] = shapeCommand(function (hex, width, dash) { api.ShapeApply(shapeOutline(hex, width, dash)); });
+ 	engine["setShapeOpacity"] = shapeCommand(function (percent) { api.ShapeApply(shapeOpacity(percent)); });
+ 	engine["setShapeShadow"] = shapeCommand(function (preset) { api.ShapeApply(shapeShadow(preset)); });

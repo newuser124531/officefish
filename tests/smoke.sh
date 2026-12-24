@@ -97,6 +97,28 @@ cat > pdf-text-box.js <<'JS'
     return "OfficeFish PDF text box active";
 })();
 JS
+cat > pdf-shape.js <<'JS'
+(function () {
+    eoEngine.setCurrentPage(0);
+    eoEngine.insertShape("rect");
+    var frame = JSON.parse(eoEngine.getState()).drawings[0];
+    if (!frame)
+        throw new Error("The inserted rectangle has no selection.");
+    var point = frame.points;
+    var x = (point[0] + point[4]) / 2, y = (point[1] + point[5]) / 2;
+    eoEngine.pdfSelectObject(0, x, y);
+    eoEngine.setShapeFill("2288CC");
+    var colour = JSON.parse(eoEngine.drawingColors());
+    if (!colour || colour.fill !== "2288CC")
+        throw new Error("The PDF rectangle fill did not change.");
+    eoEngine.pdfTransformObject(0, x, y, x + 4, y + 6, "move", false);
+    var moved = JSON.parse(eoEngine.getState()).drawings[0];
+    if (!moved || Math.abs(moved.points[0] - point[0] - 4) > 0.5 ||
+            Math.abs(moved.points[1] - point[1] - 6) > 0.5)
+        throw new Error("The selected PDF rectangle did not move.");
+    return "OfficeFish PDF rectangle edited";
+})();
+JS
 cp "$test_sources"/pdf-content*.js "$work/"
 
 check() {
@@ -230,6 +252,8 @@ grep -Fq 'ref="A1:B1"' merged-sheet.xml
 check source.docx word.js source.pdf
 check source.pdf pdf-text-box.js text-box.pdf | tee pdf-text-box.log
 grep -Fq 'OfficeFish PDF text box active' pdf-text-box.log
+check source.pdf pdf-shape.js pdf-shape-edited.pdf | tee pdf-shape.log
+grep -Fq 'OfficeFish PDF rectangle edited' pdf-shape.log
 check source.pdf "$test_sources/pdf-page-layout.js" organised.pdf | tee organised.log
 grep -Fq 'PDF page layout edited' organised.log
 check organised.pdf "$test_sources/pdf-page-layout-reopen.js" organised-copy.pdf | tee organised-reopen.log

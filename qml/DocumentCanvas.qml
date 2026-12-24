@@ -150,8 +150,8 @@ PinchArea {
                                                viewArea.contentY + distance / 4))
     }
 
-    function pointFromOverlay(x, y) {
-        return pointAt(x - viewArea.x, y - viewArea.y, true)
+    function pointFromOverlay(x, y, allowPageMargins) {
+        return pointAt(x - viewArea.x, y - viewArea.y, !allowPageMargins)
     }
 
     function extendSelection(x, y) {
