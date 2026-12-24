@@ -132,6 +132,15 @@ ApplicationWindow {
             readonly property bool wordEditing: editing && doc.kind === "word"
             property bool selectingObjects: false
             property string toolCategory: ""
+            readonly property bool objectSelected: pdf ? !!doc.pdfObjectSelected : (doc.drawings || []).length > 0
+            readonly property bool textSelected: source ? sourceEditor.hasSelection : (doc.selection || []).length > 0 || !!doc.pdfTextSelected
+            readonly property bool cellSelected: sheet && !objectSelected && !!doc.cellAddress
+            readonly property bool canCopySelection: objectSelected || textSelected || cellSelected
+            readonly property bool canDeleteSelection: (source && sourceEditor.hasSelection)
+                || objectSelected || cellSelected || (textSelected && (!pdf || !!doc.pdfTyping || !!(doc.pdfField || {}).text))
+            readonly property bool canPasteSelection: source ? sourceEditor.canPaste : office.selectionClipboardAvailable
+                || (sheet && office.worksheetClipboardAvailable)
+                || (office.clipboardTextAvailable && (!pdf || !!doc.pdfTyping || !!(doc.pdfField || {}).text))
             readonly property var pdfFields: (doc.details || {}).pdfFields || []
             readonly property var missingPdfFields: pdfFields.filter(function(field) {
                 return field.editable && field.required && field.empty
@@ -344,8 +353,9 @@ ApplicationWindow {
                 var editReason = doc.readOnly ? "Read-only document" : "Enter editing to use this command"
                 var format = doc.formatting || ({})
                 var commands = []
-                function add(id, name, area, ready, reason, action) {
-                    commands.push({id:id, name:name, area:area, ready:ready, reason:ready ? "" : reason, run:action})
+                function add(id, name, area, ready, reason, action, keywords) {
+                    commands.push({id:id, name:name, area:area, ready:ready, reason:ready ? "" : reason,
+                                   run:action, keywords:keywords || ""})
                 }
                 function panel(id, name, area, ready, reason, component) {
                     add(id, name, area, ready, reason, function() { openPanel(name, component) })
@@ -381,12 +391,39 @@ ApplicationWindow {
                 add("findPdf", "Find in pages", "View", pdf, "Open a fixed-layout document", showReadingSearch)
                 add("present", "Present from this slide", "Presentations", slide, "Open a presentation",
                     function() { page.present(false) })
-                panel("tools", slide ? "Slide tools" : pdf ? "PDF tools" : sheet ? "Spreadsheet tools" : "Document tools",
-                      "Editing", !source && editable, editReason, slide ? slideTools : pdf ? pdfTools : toolsPage)
+                add("tools", slide ? "Slide tools" : pdf ? "PDF tools" : sheet ? "Spreadsheet tools" : "Document tools",
+                    "Editing", editable, editReason, openEditingTools)
                 panel("format", qsTranslate("OfficeFish", "Format"), "Editing", canFormat && editable, editReason, formatPage)
+                add("fontSize", "Choose font size", "Formatting", (canFormat || (pdf && !!doc.pdfTyping)) && editable,
+                    editReason, chooseQuickSize, "point pt text")
+                add("selectObject", "Select objects", "Editing", editable && !source && !doc.delimited && doc.format !== "txt",
+                    editReason, toggleObjectSelector, "shape picture drawing signature")
                 edit("setBold", "Toggle bold", "Formatting", canFormat && editable, editReason, [!format.Bold])
                 edit("setItalic", "Toggle italic", "Formatting", canFormat && editable, editReason, [!format.Italic])
                 edit("setUnderline", "Toggle underline", "Formatting", canFormat && editable, editReason, [!format.Underline])
+                add("copySelection", "Copy selection", "Clipboard", editable && canCopySelection, "Select text, cells or an object",
+                    function() { selectionAction("copy") })
+                add("cutSelection", "Cut selection", "Clipboard", editable && canDeleteSelection, "Select editable text, cells or an object",
+                    function() { selectionAction("cut") })
+                add("pasteSelection", "Paste selection", "Clipboard", editable && canPasteSelection, "Choose an editable destination with a clipboard item",
+                    function() { selectionAction("paste") })
+                add("deleteSelection", "Delete selection", "Editing", editable && canDeleteSelection, "Select editable text, cells or an object",
+                    function() { selectionAction("delete") }, "remove rubbish bin trash")
+                add("line", "Draw a line", "Objects", (rich || workbook || slide || pdf) && editable, editReason,
+                    function() { beginConnector("line") })
+                add("pdfBox", "Insert PDF text box", "PDF", pdf && editable, editReason, function() { pdfAction("text") })
+                add("pdfPages", "Organise PDF pages", "PDF", pdf && editable, editReason, function() { pdfAction("pages") })
+                add("slideBrowse", "Browse and reorder slides", "Presentations", slide, "Open a presentation", showSlideBrowser)
+                add("slideBox", "Insert a slide text box", "Presentations", slide && editable, editReason,
+                    function() { editSlide("insertTextBox", []) })
+                if (rich) {
+                    ["Insert", "Layout", "References", "Review", "Table", "View"].forEach(function(category) {
+                        add("wordTools" + category, category + " tools", "Text documents",
+                            editable && (category !== "Table" || !!(doc.structure || {}).inTable),
+                            category === "Table" ? "Place the cursor inside a table" : editReason,
+                            function() { toolCategory = category; openPanel(category, toolsPage) })
+                    })
+                }
                 edit("undo", "Undo", "Editing", editable && !!doc.canUndo && !source, "No document edit to undo")
                 edit("redo", "Redo", "Editing", editable && !!doc.canRedo && !source, "No document edit to redo")
                 add("workbookData", "Workbook data", "Spreadsheets", workbook && editable, "Edit a workbook",
@@ -428,6 +465,7 @@ ApplicationWindow {
             }
 
             function openCommands() {
+                hidePanel()
                 pageStack.push(commandSearch, {commands:commandCatalogue()})
             }
 
@@ -498,13 +536,37 @@ ApplicationWindow {
                 openPanel(qsTranslate("OfficeFish", "Tools"), wordToolsMenu)
             }
 
+            function selectionAction(action) {
+                if (!editing || !controlsEnabled)
+                    return
+                hidePanel()
+                if (source) {
+                    sourceEditor.clipboardAction(action)
+                    return
+                }
+                Qt.inputMethod.commit()
+                if (action === "paste")
+                    office.pasteEditorSelection()
+                else
+                    office.edit(action + "EditorSelection", [])
+            }
+
+            function showSlideBrowser() {
+                hidePanel()
+                pageStack.push(slidesPage, {currentSlide:pageIndex, organising:editing && !doc.readOnly})
+            }
+
             function openEditingTools() {
-                if (pdf) {
+                if (source) {
+                    openPanel("Tools", sourceTools)
+                } else if (pdf) {
                     pdfAction("tools")
                 } else if (doc.kind === "word" && doc.format !== "txt") {
                     openPanel("Tools", wordToolsMenu)
+                } else if (slide) {
+                    openPanel("Tools", slideTools)
                 } else {
-                    runCommand("tools")
+                    openPanel("Tools", toolsPage)
                 }
             }
 
@@ -1071,7 +1133,7 @@ ApplicationWindow {
                     focusedPdfField = null
                     office.edit("pdfSelectObject", [index, x, y])
                 } else if (selectingObjects && !sheet) {
-                    office.edit("point", [x, y, repeats, index])
+                    office.edit("selectOfficeFishObject", [index, x, y])
                 } else if (sheet) {
                     if (sheetObjectAt(x, y))
                         office.edit("selectSheetObject", [0, x, y, x, y])
@@ -1648,44 +1710,54 @@ ApplicationWindow {
             Component { id: quickSizePage; ChoicePage {} }
             Component {
                 id: wordToolsMenu
-                Column {
-                    Repeater {
-                        model: {
-                            var entries = ["Insert", "Layout", "References", "Review", "View"]
-                            var structure = page.doc.structure || {}
-                            if (structure.inTable) entries.unshift("Table")
-                            if (structure.inHeaderFooter) entries.unshift("Header")
-                            if ((page.doc.drawings || []).length) entries.unshift("Picture")
-                            return entries
-                        }
-                        delegate: ToolRow {
-                            title: modelData === "Header" ? "Header and footer" : modelData
-                            onClicked: {
-                                page.toolCategory = modelData
-                                page.openPanel(title, toolsPage)
+                SilicaFlickable {
+                    implicitHeight: wordToolsRows.height + Theme.paddingLarge
+                    contentHeight: implicitHeight
+                    clip: true
+                    Column {
+                        id: wordToolsRows
+                        width: parent.width
+                        Repeater {
+                            model: {
+                                var entries = ["Insert", "Layout", "References", "Review", "View"]
+                                var structure = page.doc.structure || {}
+                                if (structure.inTable) entries.unshift("Table")
+                                if (structure.inHeaderFooter) entries.unshift("Header")
+                                if ((page.doc.drawings || []).length) entries.unshift("Picture")
+                                return entries
+                            }
+                            delegate: ToolRow {
+                                title: modelData === "Header" ? "Header and footer" : modelData
+                                onClicked: {
+                                    page.toolCategory = modelData
+                                    page.openPanel(title, toolsPage)
+                                }
                             }
                         }
+                        Loader { width: parent.width; sourceComponent: clipboardTools }
                     }
-                    ToolRow {
-                        title: "Paste text"
-                        enabled: office.clipboardTextAvailable
-                        onClicked: page.pasteDocumentText()
-                    }
-                    ToolRow {
-                        title: "Cut"
-                        visible: (page.doc.selection || []).length > 0
-                        onClicked: { page.hidePanel(); office.edit("cutText", []) }
-                    }
-                    ToolRow {
-                        title: "Copy"
-                        visible: (page.doc.selection || []).length > 0
-                        onClicked: { page.hidePanel(); office.edit("copyText", []) }
-                    }
-                    ToolRow { title: "Find a command"; onClicked: { page.hidePanel(); page.openCommands() } }
+                    VerticalScrollDecorator {}
                 }
             }
             Component { id: objectCommandPage; ObjectTools { slideIndex: page.slide ? page.pageIndex : -1; drawConnector: page.beginConnector } }
             Component { id: commandSearch; CommandSearch {} }
+            Component {
+                id: clipboardTools
+                SelectionCommands {
+                    canCopy: page.canCopySelection
+                    canDelete: page.canDeleteSelection
+                    canPaste: page.canPasteSelection
+                    onClipboardAction: page.selectionAction(action)
+                    onSearchCommands: page.openCommands()
+                }
+            }
+            Component {
+                id: sourceTools
+                Column {
+                    Loader { width: parent.width; sourceComponent: clipboardTools }
+                    ToolRow { title: "Diagnostics"; onClicked: page.openPanel(title, diagnosticsPanel) }
+                }
+            }
             Component { id: workbookDataPage; WorkbookDataPage {} }
             Component {
                 id: picturePicker
@@ -1704,6 +1776,7 @@ ApplicationWindow {
                     pageIndex: page.pageIndex
                     revealWorkbookSelection: function() { page.findingCellComment = true }
                     ribbonTab: page.doc.kind === "word" ? page.toolCategory : ""
+                    selectionMenu: page.sheet || page.doc.format === "txt" ? clipboardTools : null
                     drawOnDocument: function(signature) {
                         page.hidePanel()
                         pageStack.push(drawSignature, {signature:signature})
@@ -2784,6 +2857,7 @@ ApplicationWindow {
                 anchors.fill: canvas
                 paper: canvas
                 lockAspect: page.lockObjectAspect || !!(drawing && drawing.preserveAspect)
+                crossPages: page.doc.kind === "word" && page.continuous && page.selectingObjects
                 z: 7
                 drawing: page.editing && !page.cellEditing && !page.placement && !page.inkMode && !page.composing
                     ? (page.doc.drawings || [])[0] || null : null
@@ -2792,7 +2866,7 @@ ApplicationWindow {
                     if (page.pdf)
                         office.edit("pdfTransformObject", [start.page, start.x, start.y, finish.x, finish.y, handle, keepRatio])
                     else
-                        office.edit("objectDrag", [start.page, start.x, start.y, finish.x, finish.y, keepRatio])
+                        office.edit("objectDrag", [start.page, start.x, start.y, finish.x, finish.y, finish.page, handle, keepRatio])
                 }
             }
 
@@ -2929,7 +3003,7 @@ ApplicationWindow {
                     CompactButton {
                         width: parent.width / 2
                         text: "Slides"
-                        onClicked: pageStack.push(slidesPage, {currentSlide: page.pageIndex})
+                        onClicked: page.showSlideBrowser()
                     }
                     CompactButton {
                         width: parent.width / 2
@@ -2968,9 +3042,10 @@ ApplicationWindow {
                 selecting: page.selectingObjects
                 saveText: page.doc.copyRequired ? "Save copy" : qsTranslate("OfficeFish", "Save")
                 format: page.doc.formatting || ({})
-                canUndo: !!page.doc.canUndo
-                canRedo: !!page.doc.canRedo
-                issueCount: (page.doc.sourceIssues || []).length
+                canUndo: page.source ? sourceEditor.canUndo : !!page.doc.canUndo
+                canRedo: page.source ? sourceEditor.canRedo : !!page.doc.canRedo
+                canDelete: page.canDeleteSelection
+                onDeleteSelection: page.withCommittedCell(function() { page.selectionAction("delete") })
                 onEdit: page.startEditing()
                 onSave: page.saveDocument()
                 onTools: page.withCommittedCell(page.openEditingTools)
@@ -2978,7 +3053,6 @@ ApplicationWindow {
                 onShowComments: page.openPanel("Comments", pdfCommentsMenu)
                 onPickSize: page.withCommittedCell(page.chooseQuickSize)
                 onToggleSelection: page.withCommittedCell(page.toggleObjectSelector)
-                onDiagnostics: page.openPanel("Diagnostics", diagnosticsPanel)
                 onChange: {
                     Qt.inputMethod.commit()
                     var editCommand = command
@@ -2987,11 +3061,13 @@ ApplicationWindow {
                 }
                 onUndo: {
                     Qt.inputMethod.commit()
-                    page.withCommittedCell(function() { office.edit("undo", []) })
+                    if (page.source) sourceEditor.undoText()
+                    else page.withCommittedCell(function() { office.edit("undo", []) })
                 }
                 onRedo: {
                     Qt.inputMethod.commit()
-                    page.withCommittedCell(function() { office.edit("redo", []) })
+                    if (page.source) sourceEditor.redoText()
+                    else page.withCommittedCell(function() { office.edit("redo", []) })
                 }
             }
 
@@ -3247,8 +3323,8 @@ ApplicationWindow {
                     }
                     ToolRow {
                         title: "Delete selected object"
-                        enabled: !!page.doc.pdfDrawing
-                        onClicked: { page.hidePanel(); office.edit("pdfDeleteSelection", []) }
+                        enabled: page.canDeleteSelection
+                        onClicked: page.selectionAction("delete")
                     }
                 }
             }
@@ -3262,6 +3338,7 @@ ApplicationWindow {
                     Column {
                         id: pdfRows
                         width: parent.width
+                        Loader { width: parent.width; sourceComponent: clipboardTools }
                         SectionTitle { text: "Insert" }
                         ToolRow { title: "Text box"; onClicked: page.pdfAction("text") }
                         ToolRow { title: "Draw a signature"; onClicked: page.pdfAction("sign") }
@@ -3292,8 +3369,8 @@ ApplicationWindow {
                         }
                         ToolRow {
                             title: "Delete selected object or annotation"
-                            visible: !!page.doc.pdfDrawing || !!((page.doc.pdfAnnotation || {}).id)
-                            onClicked: { page.hidePanel(); office.edit("pdfDeleteSelection", []) }
+                            visible: page.canDeleteSelection
+                            onClicked: page.selectionAction("delete")
                         }
                         SectionTitle { text: "Ink" }
                         ToolRow {
@@ -3363,7 +3440,8 @@ ApplicationWindow {
                 id: slideTools
                 SlideTools {
                     slideIndex: page.pageIndex
-                    onShowSlideList: { page.hidePanel(); pageStack.push(slidesPage, {currentSlide: page.pageIndex}) }
+                    selectionMenu: clipboardTools
+                    onShowSlideList: page.showSlideBrowser()
                     onShowNotes: page.openPanel("Speaker notes", speakerNotes)
                     onEditSlide: page.editSlide(command, args)
                     drawConnector: page.beginConnector

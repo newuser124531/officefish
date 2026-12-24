@@ -46,6 +46,7 @@ signals:
     void backgroundError(const QString &message);
     void recoveryChanged();
     void clipboardText(const QString &text);
+    void selectionCopied(const QString &text, const QString &token);
     void worksheetCopied(const QString &text, const QString &token);
     void externalLink(const QString &url);
     void viewNavigation(int index, double x, double y, bool link);

@@ -285,6 +285,8 @@ struct DocumentWorker::Session {
     QString path;
     QString worksheetClipboard;
     QString worksheetClipboardToken;
+    QString selectionClipboard;
+    QString selectionClipboardToken;
     QString format;
     QString kind;
     QString formatId;
@@ -453,6 +455,8 @@ void DocumentWorker::open(const QString &path, const QVariantMap &options, const
         session_->geometry.clear();
         session_->worksheetClipboard.clear();
         session_->worksheetClipboardToken.clear();
+        session_->selectionClipboard.clear();
+        session_->selectionClipboardToken.clear();
         session_->tools.clear();
         session_->slides.clear();
         session_->pageSizes.clear();
@@ -916,7 +920,7 @@ bool DocumentWorker::refresh(bool redraw, bool followSelection)
         {"pdfTextBox", pdf.value("textBox").toBool()},
         {"pdfTyping", pdf.value("typing").toBool()}, {"pdfLayoutField", pdf.value("layoutField").toBool()},
         {"pdfField", pdf.value("activeField")}, {"pdfChoice", pdf.value("field")},
-        {"pdfDrawing", pdf.value("drawing")}, {"pdfAnnotation", pdf.value("annotation")},
+        {"pdfDrawing", pdf.value("drawing")}, {"pdfObjectSelected", pdf.value("objectSelected").toBool()}, {"pdfAnnotation", pdf.value("annotation")},
         {"pdfTextSelected", pdf.value("textSelected").toBool()},
         {"pdfNoteId", pdf.value("annotation").toMap().value("id").toString()},
         {"notes", session_->kind == "pdf"
@@ -1303,31 +1307,53 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
     } else if (command == "highlight" && session_->kind == "pdf") {
         error = run(engine, "markup", {"highlight", "FFEB3B"});
         redraw = true;
-    } else if ((command == "objectDrag" && args.size() == 6) || (command == "selectSheetObject" && args.size() == 5)) {
+    } else if (command == "selectOfficeFishObject" && (session_->kind == "word" || session_->kind == "slide")
+               && args.size() == 3) {
         const int index = args.first().toInt();
-        const auto size = session_->pageSizes.value(index).toSizeF();
-        const auto from = QPointF(args.at(1).toDouble(), args.at(2).toDouble());
-        const auto to = QPointF(args.at(3).toDouble(), args.at(4).toDouble());
-        const QRectF bounds(QPointF(0, 0), size);
-        const bool sheet = session_->kind == "sheet";
-        const bool move = command == "objectDrag";
-        const bool keepRatio = move && args.at(5).toBool();
-        if (size.isEmpty() || !bounds.contains(from) || !bounds.contains(to)
-                || (!move && !sheet) || (move && session_->state.value("drawings").toList().isEmpty())) {
-            fail(QStringLiteral("Select an object and drag a handle within its page."));
+        const QRectF bounds(QPointF(), session_->pageSizes.value(index).toSizeF());
+        if (!bounds.contains(QPointF(args.at(1).toDouble(), args.at(2).toDouble()))) {
+            fail(QStringLiteral("Choose a point inside the page."));
             return;
         }
-        auto sendMouse = [&](int type, const QPointF &point) {
-            const bool constrain = type != 0 && keepRatio;
-            return sheet ? run(engine, "mouseDrawing", {type, point.x(), point.y(), 1, false, constrain})
-                         : run(engine, "mouse", {type, index, point.x(), point.y(), 1, false, constrain});
+        session_->page = index;
+        error = run(engine, command, args);
+        redraw = true;
+    } else if ((command == "objectDrag" && args.size() == 8) || (command == "selectSheetObject" && args.size() == 5)) {
+        const bool move = command == "objectDrag";
+        const int index = args.first().toInt();
+        const int destination = move ? args.at(5).toInt() : index;
+        const auto from = QPointF(args.at(1).toDouble(), args.at(2).toDouble());
+        const auto to = QPointF(args.at(3).toDouble(), args.at(4).toDouble());
+        const auto handle = move ? args.at(6).toString() : QString();
+        const bool sheet = session_->kind == "sheet";
+        const bool slide = session_->kind == "slide";
+        const bool keepRatio = move && args.at(7).toBool();
+        const auto inBounds = [&](int pageIndex, const QPointF &point) {
+            return QRectF(QPointF(0, 0), session_->pageSizes.value(pageIndex).toSizeF()).contains(point);
         };
-        error = sendMouse(0, from);
-        if (error.isEmpty()) {
-            const QString movement = move ? sendMouse(1, to) : QString();
-            const QString release = sendMouse(2, to);
-            error = movement.isEmpty() ? release : movement;
+        if (!inBounds(index, from) || !inBounds(destination, to) || (!move && !sheet)
+                || (move && session_->state.value("drawings").toList().isEmpty())
+                || (index != destination && (session_->kind != "word" || handle != "move"))) {
+            fail(QStringLiteral("Select an object and drag it to an available position."));
+            return;
         }
+        if (slide && (handle == "move" || handle == "resize")) {
+            error = run(engine, "transformOfficeFishSlideObject", {index, from.x(), from.y(), to.x(), to.y(), handle, keepRatio});
+        } else {
+            auto sendMouse = [&](int type, int pageIndex, const QPointF &point) {
+                const bool constrain = type != 0 && keepRatio;
+                return sheet ? run(engine, "mouseDrawing", {type, point.x(), point.y(), 1, false, constrain})
+                             : run(engine, "mouse", {type, pageIndex, point.x(), point.y(), 1, false, constrain});
+            };
+            error = sendMouse(0, index, from);
+            if (error.isEmpty()) {
+                const QString movement = move ? sendMouse(1, destination, to) : QString();
+                const QString release = sendMouse(2, destination, to);
+                error = movement.isEmpty() ? release : movement;
+            }
+        }
+        if (error.isEmpty())
+            session_->page = destination;
         redraw = true;
     } else if (command == "drawConnector" && (args.size() == 5 || args.size() == 6) && !session_->delimited) {
         const QString preset = args.value(5, "bentConnector3").toString();
@@ -1532,7 +1558,7 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         if (error.isEmpty())
             error = insertPicture(engine, picture, session_->workspace->path(), placement);
         redraw = true;
-    } else if (command == "copyText" || (command == "cutText" && session_->kind == "word")) {
+    } else if ((command == "copyText" || command == "cutText") && args.isEmpty()) {
         const auto text = engineJson(engine, L"eoEngine.copy()").object().value("text").toString();
         if (!text.isEmpty()) {
             emit clipboardText(text);
@@ -1541,11 +1567,59 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                 redraw = true;
             }
         }
-    } else if (command == "copyWorksheet" && session_->kind == "sheet") {
-        const auto data = engineJson(engine, L"eoEngine.copy()").object();
-        session_->worksheetClipboard = data.value("internal").toString();
-        session_->worksheetClipboardToken = session_->worksheetClipboard.isEmpty() ? QString() : QUuid::createUuid().toString();
-        emit worksheetCopied(data.value("text").toString(), session_->worksheetClipboardToken);
+    } else if ((command == "deleteEditorSelection" || command == "copyEditorSelection"
+                || command == "cutEditorSelection" || command == "copyWorksheet") && args.isEmpty()) {
+        const bool pdf = session_->kind == "pdf";
+        const bool pdfObject = pdf && session_->state.value("pdfObjectSelected").toBool();
+        const bool selectedObject = pdfObject || (!pdf && !session_->state.value("drawings").toList().isEmpty());
+        const bool cells = session_->kind == "sheet" && !selectedObject;
+        const bool selectedText = !session_->state.value("selection").toList().isEmpty()
+                               || (pdf && session_->state.value("pdfTextSelected").toBool());
+        const bool editText = selectedText && (!pdf || session_->state.value("pdfTyping").toBool()
+                        || session_->state.value("pdfField").toMap().value("text").toBool());
+        const bool deleting = command == "deleteEditorSelection", cutting = command == "cutEditorSelection";
+        if ((!selectedObject && !selectedText && !cells)
+                || ((deleting || cutting) && !selectedObject && !editText && !cells)) {
+            fail(QStringLiteral("Select text, cells or an editable object first."));
+            return;
+        }
+        if (!deleting) {
+            const auto copied = engineJson(engine, L"eoEngine.copy()").object();
+            const QString text = copied.value("text").toString(), payload = copied.value("internal").toString();
+            if (text.isEmpty() && payload.isEmpty()) {
+                fail(QStringLiteral("The editor could not copy this selection."));
+                return;
+            }
+            if (cells) {
+                session_->worksheetClipboard = payload;
+                session_->worksheetClipboardToken = payload.isEmpty() ? QString() : QUuid::createUuid().toString();
+                emit worksheetCopied(text, session_->worksheetClipboardToken);
+            } else {
+                session_->selectionClipboard = payload;
+                session_->selectionClipboardToken = payload.isEmpty() ? QString() : QUuid::createUuid().toString();
+                emit selectionCopied(text, session_->selectionClipboardToken);
+            }
+        }
+        if (deleting || cutting) {
+            if (pdfObject) {
+                error = run(engine, "deleteSelection");
+                session_->tools.remove("pdfFields");
+                session_->tools.remove("pdfAnnotations");
+            } else if (cells) {
+                error = run(engine, "clearCells");
+            } else {
+                error = run(engine, "keyDown", {46, false, false});
+            }
+            redraw = true;
+        }
+    } else if (command == "pasteEditorSelection" && args.size() == 2) {
+        const QString token = args.at(1).toString();
+        if (token.isEmpty() || token != session_->selectionClipboardToken || session_->selectionClipboard.isEmpty()) {
+            fail(QStringLiteral("This object or formatted selection is from another editing session."));
+            return;
+        }
+        error = run(engine, "paste", {args.first(), session_->selectionClipboard});
+        redraw = true;
     } else if (command == "pasteWorksheet" && session_->kind == "sheet" && args.size() == 3) {
         const QString mode = args.at(0).toString();
         const QString token = args.at(2).toString();
@@ -1619,6 +1693,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         redraw = true;
     } else if (command == "pdfDeleteSelection" && session_->kind == "pdf") {
         error = run(engine, "deleteSelection");
+        session_->tools.remove("pdfFields");
+        session_->tools.remove("pdfAnnotations");
         redraw = true;
     } else if (command == "pdfFocusField" && session_->kind == "pdf" && args.size() == 1) {
         const QString direction = args.first().toString();
@@ -1919,7 +1995,9 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         const int target = args.at(0).toInt();
         const QString action = args.at(1).toString();
         const int pages = engine.GetPageCount();
+        const int destination = args.value(2, -1).toInt();
         if (target < 0 || target >= pages || (action == "deleteSlide" && pages <= 1)
+                || (action == "moveSlide" && (args.size() != 3 || destination < 0 || destination >= pages || destination == target))
                 || (action != "layouts" && !SlideEdits.contains(action))) {
             fail(QStringLiteral("Choose a slide and an available slide action."));
             return;
@@ -1937,6 +2015,8 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                 error = run(engine, action, parameters);
                 if (action == "setSlideSize" || action == "setTheme")
                     session_->pageSizes.clear();
+                if (error.isEmpty() && action == "moveSlide")
+                    session_->tools.insert("previewRevision", QUuid::createUuid().toString());
                 session_->slides = engineJson(engine, L"eoEngine.getSlides()").array().toVariantList();
             }
         }

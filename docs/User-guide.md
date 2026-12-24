@@ -23,11 +23,22 @@ paragraph controls. The row above it has bold, italic, underline, font
 size, undo, redo, and an arrow for object selection.
 
 In text documents, **Tools** groups Insert, Layout, References, Review,
-and View. Use the back arrow to return from a group. Additional groups appear for selected tables, pictures,
-and headers or footers. **Insert** includes tables, drawings, and
+and View. Additional groups appear for selected tables, pictures, and
+headers or footers. **Insert** includes tables, drawings, and
 **Draw a signature**. In **Shapes and charts**, draw a line or connector
 by tapping its two endpoints. Insert a signature or sketch at the cursor, then
-drag its move or resize handle. Use **Tools → Paste text** to paste.
+drag its body or resize handle. In continuous scrolling, drag a floating
+shape to another page. Hold the drag near the top or bottom edge to scroll.
+Swipe right from the left edge of a Tools submenu, or tap its back chevron,
+to return to Tools.
+
+Use **Tools → Find a command** to search by action or category. **Copy**,
+**Cut** and **Paste** are in Tools. Formatted selections and supported
+objects retain their format when pasted within the same editing session.
+Plain text uses the system clipboard. Tap the rubbish-bin button to delete
+selected text, a supported object, or the contents of selected spreadsheet
+cells.
+
 **Save changes** is under Document options. **Done** also offers to save
 unsaved changes.
 
@@ -49,11 +60,13 @@ table, select the source including headings and choose a row field and a
 value field. The pivot opens on a new sheet. Select a pivot cell and use
 **Refresh pivot table** after editing its source.
 
-In the drawing tools, select a chart and open its settings to set the
+In a spreadsheet, select the chart, then choose **Tools → Edit selected
+chart**. Use **Chart appearance** to set the
 legend, labels, gridlines and axes. In worksheets, a chart’s source can be
 entered as a cell range.
 
-Tap a slide in the filmstrip to navigate. In Edit, use **Tools** to add
+Tap a slide in the filmstrip to navigate. Use **Tools → Browse slides**
+in edit mode to drag thumbnails into a new order. In Edit, use **Tools** to add
 a slide with a layout preview, change the design and background, or choose
 a transition. The **Transition** page sets the effect, duration and
 click or timed advance for the current slide or the entire deck. Use **Insert
@@ -74,6 +87,8 @@ and tap **Edit** to open the editor at the current page.
 - Choose **Draw a signature**, draw it, and tap the page to place it.
   Use the arrow in the editing toolbar to select objects or form fields.
   Drag inside the outline to move the object or drag the corner to resize.
+  Tap the rubbish-bin button to remove the selected line, signature,
+  annotation, or ink stroke. Ink erasure remains available under **Tools**.
   Find rotation commands under **Tools**.
 - **Draw a line** takes two taps on the same page. Use **Draw freehand**
   or **Erase ink** for PDF ink. Select text and open **Comments → Mark up
@@ -81,7 +96,7 @@ and tap **Edit** to open the editor at the current page.
 - **Forms** shows fields and jumps to an empty requirement. Empty required
   fields are outlined. You can save an incomplete form and see the count
   in the save notice.
-- **Tools → Organise pages** shows every page. Drag a row by its handle
+- **Tools → Organise pages** shows every page. Drag a thumbnail by its handle
   to reorder it. Tap a row to select it and open the pull-down menu for
   page actions. **Shapes and pictures** inserts a local picture, camera
   image or shape. Use **Edit PDF page**
@@ -116,7 +131,9 @@ order, repeated keys and numeric literals.
   page image or other supported output. **Print** prepares a PDF and hands it
   to Sailfish sharing. Select a print target such as SeaPrint if installed.
 - If you leave with unsaved changes, choose **Save**, **Discard** or
-  **Cancel**. **Recovery drafts** in the library lets you restore, copy or
-  discard an available checkpoint. For a long conversion, tap **Cancel conversion**.
+  **Cancel**. In **Recovery drafts**, press and hold a draft, tap others to
+  add them to the selection, then choose **Discard selected**. Open a single
+  draft to restore, copy or discard its checkpoint. To stop a long
+  conversion, tap **Cancel conversion**.
 
 See [Compatibility](Compatibility.md) for the editing and export limits of each format.

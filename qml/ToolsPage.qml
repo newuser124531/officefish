@@ -12,6 +12,7 @@ Item {
     readonly property bool workbook: sheet && !doc.delimited
     readonly property var structure: doc.structure || ({})
     readonly property var details: doc.details || ({})
+    property Component selectionMenu
     property var chooseFunction
     property var chooseSelection
     property int pageIndex: 0
@@ -460,6 +461,12 @@ Item {
         Column {
             id: contents
             width: parent.width
+            Loader { width: parent.width; sourceComponent: tools.selectionMenu }
+            ToolRow {
+                title: "Edit selected chart"
+                visible: tools.sheet && tools.doc.chart && tools.doc.chart.type !== undefined
+                onClicked: pageStack.push(objectTools)
+            }
             enabled: !office.busy
             SectionTitle { visible: (tools.inTab("View")); text: "Find and select" }
             ToolRow { visible: (tools.inTab("View")); title: "Find and replace"; onClicked: tools.ribbonTab && tools.findDocument ? tools.findDocument() : pageStack.push(searchPage) }

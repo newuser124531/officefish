@@ -32,6 +32,7 @@ PinchArea {
         : viewArea.contentY >= viewArea.contentHeight - viewArea.height - 1 ? sectionCount - 1
         : Math.floor((viewArea.contentY + 1) / viewArea.height)
     property var sizes: []
+    readonly property real verticalOffset: viewArea.contentY
     readonly property var layout: pageLayout(sizes, viewArea.width, zoom, continuous, pagedIndex)
     readonly property int displayedPage: requestedPage >= 0 && continuous && !sheet ? requestedPage : layout.pages.length ? layout.pages[pageAt(viewArea.contentY + Math.min(gap + 2, viewArea.height / 2))].index : 0
     readonly property real frozenWidth: paneExtent(document.columnEdges, document.frozenColumn, viewArea.width)
@@ -137,6 +138,16 @@ PinchArea {
         var py = localY + (localY < frozenHeight ? 0 : viewArea.contentY) - paper.y
         return {page:index, x:Math.max(0, Math.min(paper.width - 0.1, px)) / paper.scale,
                 y:Math.max(0, Math.min(paper.height - 0.1, py)) / paper.scale}
+    }
+
+    function scrollDrawingDrag(y) {
+        var localY = y - viewArea.y
+        var edge = Theme.itemSizeExtraSmall
+        var distance = localY < edge ? localY - edge
+                     : localY > viewArea.height - edge ? localY - (viewArea.height - edge) : 0
+        if (distance)
+            viewArea.contentY = Math.max(0, Math.min(Math.max(0, viewArea.contentHeight - viewArea.height),
+                                               viewArea.contentY + distance / 4))
     }
 
     function pointFromOverlay(x, y) {

@@ -10,19 +10,19 @@ Column {
     property bool pdf
     property bool formatting
     property bool canSelectObjects
+    property bool canDelete
     property bool selecting
     property string saveText: qsTranslate("OfficeFish", "Save")
     property var format: ({})
     property bool canUndo
     property bool canRedo
-    property int issueCount: 0
 
+    signal deleteSelection()
     signal edit()
     signal save()
     signal tools()
     signal showFormat()
     signal showComments()
-    signal diagnostics()
     signal change(string command, bool value)
     signal pickSize()
     signal toggleSelection()
@@ -50,9 +50,10 @@ Column {
     Row {
         id: quick
         width: parent.width
-        visible: actions.editing && !actions.source
+        visible: actions.editing && (!actions.source || actions.canDelete)
         height: visible ? Theme.itemSizeExtraSmall : 0
         readonly property int count: 2 + (actions.canSelectObjects ? 1 : 0) + (actions.formatting ? 4 : 0)
+                                     + (actions.canDelete || !actions.source ? 1 : 0)
         readonly property real buttonWidth: (width - (actions.formatting ? sizeButton.width : 0))
             / (count - (actions.formatting ? 1 : 0))
 
@@ -104,6 +105,16 @@ Column {
             onClicked: actions.undo()
         }
         EditorIconButton {
+            objectName: "deleteEditorSelection"
+            width: quick.buttonWidth
+            height: quick.height
+            glyph: "delete"
+            visible: actions.canDelete || !actions.source
+            Accessible.name: "Delete selection"
+            enabled: actions.ready && actions.canDelete
+            onClicked: actions.deleteSelection()
+        }
+        EditorIconButton {
             width: quick.buttonWidth
             height: quick.height
             glyph: "redo"
@@ -123,10 +134,9 @@ Column {
             objectName: "openTools"
             width: command.width / 2
             height: parent.height
-            text: actions.source ? (actions.issueCount ? "Issues (%1)".arg(actions.issueCount) : "Diagnostics")
-                : qsTranslate("OfficeFish", "Tools")
+            text: qsTranslate("OfficeFish", "Tools")
             enabled: actions.ready
-            onClicked: actions.source ? actions.diagnostics() : actions.tools()
+            onClicked: actions.tools()
         }
         CompactButton {
             objectName: "openFormat"

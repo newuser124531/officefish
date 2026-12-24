@@ -12,6 +12,7 @@ SilicaFlickable {
     signal showNotes()
     signal pickPicture()
     signal takePicture()
+    property Component selectionMenu
     property var drawConnector
     implicitHeight: rows.height + Theme.paddingLarge
     contentHeight: implicitHeight
@@ -67,22 +68,13 @@ SilicaFlickable {
     Column {
         id: rows
         width: parent.width
+        Loader { width: parent.width; sourceComponent: tools.selectionMenu }
         SectionTitle { text: "Slide %1 of %2".arg(tools.slideIndex + 1).arg(tools.slides.length) }
         ToolRow { title: "Browse slides"; onClicked: tools.showSlideList() }
         ToolRow { title: "Speaker notes"; enabled: tools.ready; onClicked: tools.showNotes() }
         ToolRow { title: "Add slide"; enabled: tools.ready; onClicked: tools.editSlide("addSlide", []) }
         ToolRow { title: "Add slide with layout"; enabled: tools.ready; onClicked: tools.chooseLayout(true) }
         ToolRow { title: "Duplicate slide"; enabled: tools.ready; onClicked: tools.editSlide("duplicateSlide", []) }
-        ToolRow {
-            title: "Move slide earlier"
-            enabled: tools.ready && tools.slideIndex > 0
-            onClicked: tools.editSlide("moveSlide", [tools.slideIndex - 1])
-        }
-        ToolRow {
-            title: "Move slide later"
-            enabled: tools.ready && tools.slideIndex + 1 < tools.slides.length
-            onClicked: tools.editSlide("moveSlide", [tools.slideIndex + 1])
-        }
         ToolRow {
             title: tools.slide.hidden ? "Show hidden slide" : "Hide slide"
             enabled: tools.ready

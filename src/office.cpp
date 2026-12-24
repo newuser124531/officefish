@@ -28,6 +28,7 @@
 
 
 namespace {
+const char SelectionClipboard[] = "application/x-officefish-selection-token";
 const char WorksheetClipboard[] = "application/x-officefish-worksheet-token";
 QString recentSettingsFile()
 {
@@ -116,6 +117,18 @@ Office::Office(FrameProvider *provider, QObject *parent)
         if (!token.isEmpty())
             data->setData(WorksheetClipboard, token.toUtf8());
         clipboardWorksheetSession_ = document_.value("sessionId").toString();
+        clipboard->setMimeData(data);
+    });
+    connect(worker_, &DocumentWorker::selectionCopied, this, [this](const QString &text, const QString &token) {
+        auto *clipboard = QGuiApplication::clipboard();
+        if (!clipboard)
+            return;
+        auto *data = new QMimeData;
+        if (!text.isEmpty())
+            data->setText(text);
+        if (!token.isEmpty())
+            data->setData(SelectionClipboard, token.toUtf8());
+        clipboardSelectionSession_ = document_.value("sessionId").toString();
         clipboard->setMimeData(data);
     });
     if (auto *clipboard = QGuiApplication::clipboard())
@@ -316,13 +329,23 @@ QVariantList Office::recoveryFiles() const
 
 void Office::discardRecovery(const QString &id)
 {
-    if (busy_ || !document_.isEmpty())
+    discardRecoveryDrafts({id});
+}
+
+void Office::discardRecoveryDrafts(const QStringList &ids)
+{
+    if (busy_ || !document_.isEmpty() || ids.isEmpty())
         return;
-    if (!RecoveryStore(RecoveryStore::directory()).discard(id)) {
-        emit notice(QStringLiteral("Could not remove the recovery draft."), true);
-        return;
+    RecoveryStore store(RecoveryStore::directory());
+    int removed = 0;
+    for (const QString &id : ids) {
+        if (store.discard(id))
+            ++removed;
     }
-    emit recoveryFilesChanged();
+    if (removed)
+        emit recoveryFilesChanged();
+    if (removed != ids.size())
+        emit notice(QStringLiteral("Some recovery drafts could not be removed."), true);
 }
 
 void Office::copyRecovery(const QString &id, const QString &folder, const QString &name)
@@ -682,6 +705,29 @@ bool Office::clipboardTextAvailable() const
 {
     const auto *clipboard = QGuiApplication::clipboard();
     return clipboard && clipboard->mimeData() && clipboard->mimeData()->hasText();
+}
+
+bool Office::selectionClipboardAvailable() const
+{
+    const auto *clipboard = QGuiApplication::clipboard();
+    return clipboard && clipboard->mimeData() && clipboard->mimeData()->hasFormat(SelectionClipboard)
+        && !clipboardSelectionSession_.isEmpty() && clipboardSelectionSession_ == document_.value("sessionId").toString();
+}
+
+void Office::pasteEditorSelection()
+{
+    if (busy_ || document_.value("readOnly").toBool())
+        return;
+    const auto *clipboard = QGuiApplication::clipboard();
+    const auto *data = clipboard ? clipboard->mimeData() : nullptr;
+    if (!data)
+        return;
+    if (selectionClipboardAvailable())
+        edit("pasteEditorSelection", {data->text(), QString::fromUtf8(data->data(SelectionClipboard))});
+    else if (document_.value("kind") == "sheet")
+        pasteWorksheet("all");
+    else
+        pasteDocumentText();
 }
 
 bool Office::worksheetClipboardAvailable() const

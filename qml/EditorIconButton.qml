@@ -32,6 +32,22 @@ CompactButton {
                 ctx.lineTo(5, 19)
                 ctx.closePath()
                 ctx.fill()
+            } else if (button.glyph === "delete") {
+                ctx.moveTo(4, 6)
+                ctx.lineTo(20, 6)
+                ctx.moveTo(9, 6)
+                ctx.lineTo(9, 3)
+                ctx.lineTo(15, 3)
+                ctx.lineTo(15, 6)
+                ctx.moveTo(6, 6)
+                ctx.lineTo(7.5, 21)
+                ctx.lineTo(16.5, 21)
+                ctx.lineTo(18, 6)
+                ctx.moveTo(10, 10)
+                ctx.lineTo(10.5, 17)
+                ctx.moveTo(14, 10)
+                ctx.lineTo(13.5, 17)
+                ctx.stroke()
             } else {
                 if (button.glyph === "redo") {
                     ctx.translate(24, 0)

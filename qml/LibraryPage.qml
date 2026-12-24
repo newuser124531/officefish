@@ -151,24 +151,35 @@ Page {
                 visible: !!office.interruptedOpen && !home.openNoticeDismissed
                 onClicked: home.openNoticeDismissed = true
             }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTranslate("OfficeFish", "Open file")
-                enabled: !office.busy
-                onClicked: pageStack.push(picker)
+            Row {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                spacing: Theme.paddingSmall
+                CompactButton {
+                    width: (parent.width - parent.spacing) / 2
+                    height: Theme.itemSizeMedium
+                    labelSize: Theme.fontSizeSmall
+                    primary: true
+                    text: qsTranslate("OfficeFish", "Open file")
+                    enabled: !office.busy
+                    onClicked: pageStack.push(picker)
+                }
+                CompactButton {
+                    width: (parent.width - parent.spacing) / 2
+                    height: Theme.itemSizeMedium
+                    labelSize: Theme.fontSizeSmall
+                    text: qsTranslate("OfficeFish", "Create document")
+                    enabled: !office.busy
+                    onClicked: pageStack.push(newFile)
+                }
             }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTranslate("OfficeFish", "Create document")
-                enabled: !office.busy
-                onClicked: pageStack.push(newFile)
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
+            ToolRow {
                 visible: office.recoveryFiles.length > 0
-                text: qsTranslate("OfficeFish", "Recovery drafts") + " (" + office.recoveryFiles.length + ")"
+                title: qsTranslate("OfficeFish", "Recovery drafts")
+                detail: String(office.recoveryFiles.length)
                 onClicked: pageStack.push(recovery)
             }
+            Item { width: parent.width; height: Theme.paddingMedium }
             SectionTitle { text: qsTranslate("OfficeFish", "Recent files"); visible: launcher.count > 0 }
         }
         delegate: BackgroundItem {
@@ -179,10 +190,31 @@ Page {
             Accessible.role: Accessible.Button
             onClicked: home.documentChosen(modelData.path, {})
 
+            Rectangle {
+                id: formatBadge
+                readonly property string extension: modelData.name.lastIndexOf(".") > 0
+                    ? modelData.name.slice(modelData.name.lastIndexOf(".") + 1).slice(0, 7).toUpperCase() : ""
+                x: Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(Theme.itemSizeExtraSmall, badgeText.implicitWidth + 2 * Theme.paddingSmall)
+                height: Theme.itemSizeExtraSmall * 0.67
+                radius: Theme.paddingSmall
+                color: Theme.rgba(Theme.highlightBackgroundColor, 0.25)
+                visible: !!extension
+                Label {
+                    id: badgeText
+                    anchors.centerIn: parent
+                    text: formatBadge.extension
+                    textFormat: Text.PlainText
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.highlightColor
+                }
+            }
+
             Column {
-                anchors.left: parent.left
+                anchors.left: formatBadge.visible ? formatBadge.right : parent.left
                 anchors.right: parent.right
-                anchors.leftMargin: Theme.horizontalPageMargin
+                anchors.leftMargin: formatBadge.visible ? Theme.paddingMedium : Theme.horizontalPageMargin
                 anchors.rightMargin: removeRecent.width + Theme.paddingSmall
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.paddingSmall / 2

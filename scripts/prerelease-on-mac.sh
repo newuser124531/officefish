@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=ae69504bb199827861f3208299f741d2e258d047
+base=7112d37142d3079ffedffe7eb31f27a8cb3cc354
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,9 +79,9 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Improves object dragging and PDF text-box insertion. The PDF page
-organiser shows thumbnails with drag handles. The Tools drawer has a
-Back button for document submenus.
+Fixes PDF text-box insertion and object editing, adds selection clipboard
+actions and a delete button, and improves command search, page and slide
+reordering, the home page and recovery draft management.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)

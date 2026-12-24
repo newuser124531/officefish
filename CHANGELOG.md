@@ -1,5 +1,20 @@
 # OfficeFish version history
 
+## 0.2.19
+
+- Insert text boxes and move or resize selected drawings in editable PDFs.
+  Delete selected lines, signatures or ink with the rubbish-bin button.
+- Move selected shapes between pages in continuous text documents.
+  Move or resize selected presentation text boxes.
+- Find commands from each editor's Tools menu. Copy, cut, paste or delete
+  supported selections. Formatted content and drawings paste within the
+  current editing session.
+- Swipe right from the left edge of an open document Tools submenu to go back.
+- Reorder PDF pages and presentation slides with a lifted thumbnail and
+  moving rows. Edit selected spreadsheet charts from Tools.
+- Batch-discard selected recovery drafts and open or create files from the
+  redesigned home page.
+
 ## 0.2.18
 
 - Drag selected objects by their body, and resize them from the corner

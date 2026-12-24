@@ -43,6 +43,7 @@ class Office final : public QObject
     Q_PROPERTY(QString interruptedOpen READ interruptedOpen CONSTANT)
     Q_PROPERTY(QVariantList recoveryFiles READ recoveryFiles NOTIFY recoveryFilesChanged)
     Q_PROPERTY(bool clipboardTextAvailable READ clipboardTextAvailable NOTIFY clipboardChanged)
+    Q_PROPERTY(bool selectionClipboardAvailable READ selectionClipboardAvailable NOTIFY clipboardChanged)
     Q_PROPERTY(bool worksheetClipboardAvailable READ worksheetClipboardAvailable NOTIFY clipboardChanged)
 
 public:
@@ -61,6 +62,7 @@ public:
     QVariantList recoveryFiles() const;
     bool clipboardTextAvailable() const;
     bool worksheetClipboardAvailable() const;
+    bool selectionClipboardAvailable() const;
 
     Q_INVOKABLE void open(const QString &path, const QVariantMap &options, const QString &password);
     Q_INVOKABLE QString canonicalLocalPath(const QString &argument) const;
@@ -89,6 +91,7 @@ public:
     Q_INVOKABLE void saveReadingPosition(const QString &path, const QVariantMap &position);
     Q_INVOKABLE void close(bool discard = false);
     Q_INVOKABLE void discardRecovery(const QString &id);
+    Q_INVOKABLE void discardRecoveryDrafts(const QStringList &ids);
     Q_INVOKABLE void copyRecovery(const QString &id, const QString &folder, const QString &name);
     Q_INVOKABLE void removeRecentFile(const QString &path);
     Q_INVOKABLE void edit(const QString &command, const QVariantList &arguments = QVariantList());
@@ -99,6 +102,7 @@ public:
     Q_INVOKABLE void requestTiles(const QVariantList &viewport);
     Q_INVOKABLE void pasteWorksheet(const QString &mode);
     Q_INVOKABLE void pasteDocumentText();
+    Q_INVOKABLE void pasteEditorSelection();
     Q_INVOKABLE void input(const QString &command, const QVariantList &arguments);
     Q_INVOKABLE void synchronizeInput();
     Q_INVOKABLE void clearRecentFiles();
@@ -164,6 +168,7 @@ private:
     unsigned int conversionId_ = 0;
     std::unique_ptr<QTemporaryDir> cameraWorkspace_;
     QString clipboardWorksheetSession_;
+    QString clipboardSelectionSession_;
     QVariantMap document_;
     bool busy_ = false;
     int revision_ = 0;

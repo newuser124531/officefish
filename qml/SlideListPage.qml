@@ -10,6 +10,10 @@ Page {
     property int draggedPage: -1
     property int dropPage: -1
     property real pointerY: 0
+    property real pickupOffset: 0
+    property string draggedThumbnail: ""
+    readonly property string itemName: pdf ? "Page" : "Slide"
+    readonly property real rowHeight: Theme.itemSizeHuge
     property bool submitting: false
     backNavigation: draggedPage < 0 && !submitting
     property string errorText: ""
@@ -34,7 +38,10 @@ Page {
             return
         submitting = true
         errorText = ""
-        office.edit("pdfPageAction", action === "move" ? [action, index, target] : [action, index])
+        if (pdf)
+            office.edit("pdfPageAction", action === "move" ? [action, index, target] : [action, index])
+        else
+            office.edit("slideAction", [index, "moveSlide", target])
     }
 
     function finishDrag() {
@@ -97,20 +104,20 @@ Page {
         header: Column {
             id: heading
             width: list.width
-            PageHeader { title: page.organising ? "Organise pages" : page.pdf ? "Page thumbnails" : "Slides" }
+            PageHeader { title: page.pdf ? (page.organising ? "Organise pages" : "Page thumbnails") : "Browse slides" }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 height: visible ? implicitHeight + Theme.paddingMedium : 0
                 visible: page.organising
-                text: page.errorText || "Drag the handles to reorder pages."
+                text: page.errorText || (page.pdf ? "Drag a page by its handle to reorder it." : "Drag a slide by its handle to reorder it.")
                 wrapMode: Text.WordWrap
                 color: page.errorText ? Theme.errorColor : Theme.secondaryColor
             }
         }
         Component.onCompleted: positionViewAtIndex(page.currentSlide, ListView.Contain)
         PullDownMenu {
-            visible: page.organising
+            visible: page.organising && page.pdf
             MenuItem { text: "Open selected page"; enabled: page.canManage; onClicked: page.openCurrent() }
             MenuItem { text: "Add blank page after selection"; enabled: page.canManage; onClicked: page.pageAction("insert", page.currentSlide) }
             MenuItem { text: "Rotate selected page left"; enabled: page.canManage; onClicked: page.pageAction("left", page.currentSlide) }
@@ -136,15 +143,21 @@ Page {
             readonly property var thumbnailKey: office.thumbnails[index]
             readonly property bool needsThumbnail: !thumbnailKey && !office.busy
                 && y + height >= list.contentY && y <= list.contentY + list.height
-            readonly property bool dropTarget: page.draggedPage >= 0 && index === page.dropPage
+            readonly property real shift: {
+                if (page.draggedPage < 0 || page.dropPage < 0)
+                    return 0
+                if (index > page.draggedPage && index <= page.dropPage)
+                    return -row.height
+                if (index >= page.dropPage && index < page.draggedPage)
+                    return row.height
+                return 0
+            }
             width: list.width
-            height: Theme.itemSizeHuge
-            highlighted: down || index === page.currentSlide || dropTarget
-            opacity: page.draggedPage === index ? 0.55 : 1
+            height: page.rowHeight
             Accessible.name: page.pdf ? "Page %1".arg(index + 1) : "Slide %1".arg(index + 1)
             Accessible.role: Accessible.Button
             onClicked: {
-                if (page.organising) {
+                if (page.organising && page.pdf) {
                     if (page.canManage)
                         page.currentSlide = index
                 } else {
@@ -155,48 +168,52 @@ Page {
             Component.onCompleted: if (needsThumbnail) office.requestThumbnail(index)
             onNeedsThumbnailChanged: if (needsThumbnail) office.requestThumbnail(index)
 
-            Image {
-                id: thumbnail
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.horizontalPageMargin
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.margins: Theme.paddingSmall
-                width: parent.width * 0.39
-                fillMode: Image.PreserveAspectFit
-                cache: false
-                source: row.thumbnailKey ? "image://officefish/" + row.thumbnailKey : ""
-            }
-            Label {
-                anchors.left: thumbnail.right
-                anchors.leftMargin: Theme.paddingMedium
-                anchors.verticalCenter: parent.verticalCenter
-                text: page.pdf ? "Page %1".arg(index + 1)
-                    : "Slide %1".arg(index + 1) + (((office.document.slides || [])[index] || {}).hidden ? " · Hidden" : "")
-            }
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: page.dropPage < page.draggedPage ? parent.top : undefined
-                anchors.bottom: page.dropPage > page.draggedPage ? parent.bottom : undefined
-                height: 3
-                color: Theme.highlightColor
-                visible: row.dropTarget && page.dropPage !== page.draggedPage
-            }
             Item {
-                objectName: "pageDragHandle" + index
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.itemSizeSmall
-                height: Theme.itemSizeSmall
-                visible: page.organising
-                Accessible.name: "Reorder page %1".arg(index + 1)
-                Column {
-                    anchors.centerIn: parent
-                    spacing: Theme.paddingSmall / 2
-                    Repeater {
-                        model: 3
-                        Rectangle { width: Theme.paddingLarge; height: 2; color: Theme.primaryColor }
+                width: parent.width
+                height: parent.height
+                y: row.shift
+                visible: page.draggedPage !== index
+                Behavior on y { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.22)
+                    visible: row.down || index === page.currentSlide
+                }
+                Image {
+                    id: thumbnail
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.horizontalPageMargin
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.margins: Theme.paddingSmall
+                    width: parent.width * 0.39
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    source: row.thumbnailKey ? "image://officefish/" + row.thumbnailKey : ""
+                }
+                Label {
+                    anchors.left: thumbnail.right
+                    anchors.leftMargin: Theme.paddingMedium
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "%1 %2".arg(page.itemName).arg(index + 1)
+                        + (!page.pdf && ((office.document.slides || [])[index] || {}).hidden ? " · Hidden" : "")
+                }
+                Item {
+                    objectName: "pageDragHandle" + index
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.itemSizeSmall
+                    height: Theme.itemSizeSmall
+                    visible: page.organising
+                    Accessible.name: "Reorder %1 %2".arg(page.itemName.toLowerCase()).arg(index + 1)
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: Theme.paddingSmall / 2
+                        Repeater {
+                            model: 3
+                            Rectangle { width: Theme.paddingLarge; height: 2; color: Theme.secondaryColor }
+                        }
                     }
                 }
             }
@@ -220,6 +237,8 @@ Page {
                 mouse.accepted = false
                 return
             }
+            page.pickupOffset = y - row.y
+            page.draggedThumbnail = office.thumbnails[index] || ""
             page.draggedPage = index
             page.dropPage = index
             page.pointerY = mouse.y
@@ -232,6 +251,39 @@ Page {
         onCanceled: {
             page.draggedPage = -1
             page.dropPage = -1
+        }
+    }
+
+    // The lifted thumbnail follows the finger while rows move into the gap.
+    Item {
+        anchors.fill: list
+        clip: true
+        visible: page.draggedPage >= 0
+        Rectangle {
+            width: parent.width - 2 * Theme.paddingMedium
+            height: page.rowHeight - Theme.paddingSmall
+            x: Theme.paddingMedium
+            y: Math.max(0, Math.min(parent.height - height, page.pointerY - page.pickupOffset))
+            radius: Theme.paddingSmall
+            color: Qt.tint(Theme.highlightBackgroundColor, Theme.rgba(Theme.primaryColor, 0.12))
+            border.color: Theme.highlightColor
+            border.width: 2
+            Image {
+                id: lifted
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width * 0.39
+                height: parent.height - 2 * Theme.paddingSmall
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                source: visible && page.draggedThumbnail ? "image://officefish/" + page.draggedThumbnail : ""
+            }
+            Label {
+                anchors.left: lifted.right
+                anchors.leftMargin: Theme.paddingMedium
+                anchors.verticalCenter: parent.verticalCenter
+                text: "%1 %2".arg(page.itemName).arg(page.draggedPage + 1)
+            }
         }
     }
 }

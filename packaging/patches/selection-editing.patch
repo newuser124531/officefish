@@ -1,0 +1,168 @@
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -995,6 +995,7 @@
+ 			"typing": !!textDrawing() && (!!doc.GetController().getTargetDocContent()
+ 				|| !!(doc.mouseDownAnnot && doc.mouseDownAnnot.IsFreeText() && doc.mouseDownAnnot.IsInTextBox())),
+ 			"layoutField": !!layoutField,
++			"objectSelected": !!removablePdfObject(),
+ 			// The current page's text can be made editable (editPage)
+ 			"canEditPage": engine["canEditPage"](viewer.currentPage),
+ 			// Pictures, shapes or text boxes are selected (not annotations): shapeCommands apply
+@@ -1081,6 +1082,7 @@
+ 
+ 	engine["pdfSelectObject"] = function (page, x, y) {
+ 		engine["clearPdfObject"]();
++		doc.GetController().resetSelection();
+ 		viewer.currentPage = page;
+ 		var mouse = AscCommon.global_mouseEvent, previous = [mouse.X, mouse.Y];
+ 		var point = toViewer(page, x, y);
+@@ -1104,18 +1106,27 @@
+ 		}
+ 	};
+ 
+-	function objectAction(target, description, change) {
+-		var page = target.GetPage();
+-		if (!api.canEdit() || (target.IsLocked && target.IsLocked()) || doc.GetPageInfo(page).IsDeleteLock())
++	// The native editor sets OnlyForms to fill widgets on tap. This UI mode
++	// permits PDF annotations and drawings, subject to the document locks.
++	function canEditPdfObjects() {
++		return !api.isViewMode && (api.canEdit() || api.restrictions === Asc.c_oAscRestrictionType.OnlyForms);
++	}
++
++	function objectAction(target, description, change, removing) {
++		var page = target.GetPage(), info = doc.GetPageInfo(page);
++		if (!canEditPdfObjects() || !info || info.IsDeleteLock()
++			|| (target.IsLocked && target.IsLocked()) || (target.IsReadOnly && target.IsReadOnly()))
+ 			throw new Error("This object is locked.");
+ 		finishComposing();
+ 		viewer.currentPage = page;
+ 		if (doc.DoAction(function () {
+ 			change();
+-			if (target.SetNeedRecalc)
+-				target.SetNeedRecalc(true);
+-			if (target.Recalculate)
+-				target.Recalculate();
++			if (!removing) {
++				if (target.SetNeedRecalc)
++					target.SetNeedRecalc(true);
++				if (target.Recalculate)
++					target.Recalculate();
++			}
+ 			state["dirtyPages"][page] = true;
+ 			return true;
+ 		}, description, doc, page) !== true)
+@@ -1441,7 +1452,39 @@
+ 	}
+ 	engine["undo"] = function () { changePages(function () { api.Undo(); }); };
+ 	engine["redo"] = function () { changePages(function () { api.Redo(); }); };
+-	engine["deleteSelection"] = function () { api.asc_remove(); };
++	function removablePdfObject() {
++		var current = !layoutField && !layoutObject ? selectedDrawings()[0] : null;
++		var target = layoutField || layoutObject || (current && current.drawing);
++		if (!target || (target.IsLocked && target.IsLocked()))
++			return null;
++		var kind = layoutField ? "field" : target.IsAnnot && target.IsAnnot() ? "annotation"
++			: target.IsDrawing && target.IsDrawing() ? "drawing" : "";
++		if (!kind || (target.IsUseInDocument && !target.IsUseInDocument()))
++			return null;
++		return { target: target, kind: kind };
++	}
++	engine["deleteSelection"] = function () {
++		var selected = removablePdfObject();
++		if (!selected) {
++			if (pdfState()["typing"])
++				api.asc_remove();
++			else
++				throw new Error("Use the selector to choose a PDF object or annotation.");
++			return;
++		}
++		var target = selected.target, id = target.GetId(), page = target.GetPage();
++		objectAction(target, AscDFH.historydescription_Pdf_ContextMenuRemove, function () {
++			if (selected.kind === "field")
++				doc.RemoveField(id);
++			else if (selected.kind === "annotation")
++				doc.RemoveAnnot(id);
++			else
++				doc.RemoveDrawing(id);
++		}, true);
++		doc.GetController().resetSelection();
++		engine["clearPdfObject"]();
++		state["dirtyPages"][page] = true;
++	};
+ 
+ 	// ---------------------------------------------------------------------------------
+ 	// Annotations
+@@ -1474,8 +1517,10 @@
+ 	// A free-text annotation is created as part of this command, before
+ 	// the native caller reads the new cursor and opens the input panel.
+ 	engine["addFreeText"] = function (page, x, y) {
+-		if (!api.canEdit() || !doc.GetPageInfo(page))
+-			throw new Error("Text boxes are unavailable on this page.");
++		var info = doc.GetPageInfo(page);
++		if (!canEditPdfObjects() || !info || info.IsDeleteLock())
++			throw new Error("This PDF page is locked for editing.");
++		doc.BlurActiveObject();
+ 		engine["clearPdfObject"]();
+ 		var size = pageSize(page);
+ 		var halfWidth = Math.min(100 * PT_TO_MM, size[0] / 2);
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -2178,6 +2178,58 @@
+ 			logicDocument.OnMouseUp(e, x, y, page);
+ 	};
+ 
++	// Selection mode selects the shape itself even when the hit is on its text.
++	engine["selectOfficeFishObject"] = function (page, x, y) {
++		if (isPresentation && page !== logicDocument.CurPage)
++			engine["gotoSlide"](page);
++		engine["mouse"](0, page, x, y, 1, false, false);
++		engine["mouse"](2, page, x, y, 1, false, false);
++		var controller = editor.drawingController();
++		if (!controller)
++			return;
++		var target = AscFormat.getTargetTextObject(controller);
++		if (target) {
++			while (target.group)
++				target = target.group;
++			controller.resetSelection();
++			controller.selectObject(target, page);
++			logicDocument.Document_UpdateSelectionState();
++		}
++		selectWholeChart();
++	};
++
++	// A text box's centre is a text hit in the presentation editor. The selector
++	// changes the selected shape's transform without starting a text gesture.
++	engine["transformOfficeFishSlideObject"] = function (page, x1, y1, x2, y2, handle, keepRatio) {
++		var item = editor.selectedDrawings()[0];
++		if (!isPresentation || !item || item.page !== page)
++			throw new Error("Select a shape on this slide.");
++		var drawing = item.drawing, transform = drawing.spPr && drawing.spPr.xfrm;
++		if (!transform || logicDocument.Document_Is_SelectionLocked(AscCommon.changestype_Drawing_Props)
++			|| (handle === "move" ? !drawing.canMove() : !drawing.canResize()))
++			throw new Error("This object's geometry cannot be changed.");
++		engine["finishComposingText"]();
++		logicDocument.StartAction(AscDFH.historydescription_CommonDrawings_EndTrack);
++		if (handle === "move") {
++			transform.setOffX(transform.offX + x2 - x1);
++			transform.setOffY(transform.offY + y2 - y1);
++		} else {
++			var inverse = AscCommon.global_MatrixTransformer.Invert(drawing.transform);
++			var width = Math.max(1, transform.extX + inverse.TransformPointX(x2, y2) - inverse.TransformPointX(x1, y1));
++			var height = Math.max(1, transform.extY + inverse.TransformPointY(x2, y2) - inverse.TransformPointY(x1, y1));
++			if (keepRatio && transform.extX > 0 && transform.extY > 0) {
++				var scale = Math.max(width / transform.extX, height / transform.extY);
++				width = scale * transform.extX;
++				height = scale * transform.extY;
++			}
++			transform.setExtX(width);
++			transform.setExtY(height);
++		}
++		logicDocument.Recalculate();
++		logicDocument.FinalizeAction();
++		pageChanged(page);
++	};
++
+ 	// Selects from the start to the end point (page coordinates, mm): selection handles.
+ 	// The old selection goes first, so pressing on it doesn't start dragging its text.
+ 	engine["select"] = function (startPage, startX, startY, endPage, endX, endY) {

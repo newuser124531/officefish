@@ -124,4 +124,22 @@ Item {
             sourceComponent: drawer.panel
         }
     }
+
+    // This drawer lives inside the document page, so a native page pop would close
+    // the document. Use the same forward swipe from the left edge inside the drawer.
+    MouseArea {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Theme.paddingMedium
+        enabled: drawer.canGoBack
+        preventStealing: true
+        property point start
+        onPressed: start = Qt.point(mouse.x, mouse.y)
+        onReleased: {
+            var dx = mouse.x - start.x, dy = mouse.y - start.y
+            if (dx >= Theme.itemSizeExtraSmall && dx > Math.abs(dy))
+                drawer.goBack()
+        }
+    }
 }

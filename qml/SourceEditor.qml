@@ -21,6 +21,8 @@ PinchArea {
     property var lastEmptyMatch: null
     readonly property alias typing: editor.activeFocus
     readonly property alias draft: editor.text
+    readonly property bool hasSelection: editor.selectionStart !== editor.selectionEnd
+    readonly property bool canPaste: editor.canPaste
     readonly property alias canUndo: editor.canUndo
     readonly property alias canRedo: editor.canRedo
     readonly property int lineCount: lineStarts.length
@@ -216,6 +218,21 @@ PinchArea {
                 findText(query, true, matchCase, whole, regex)
         }
         return result
+    }
+
+    function clipboardAction(action) {
+        if (!editing)
+            return
+        if (action === "copy")
+            editor.copy()
+        else if (action === "cut")
+            editor.cut()
+        else if (action === "paste")
+            editor.paste()
+        else if (hasSelection)
+            editor.remove(editor.selectionStart, editor.selectionEnd)
+        if (action !== "copy")
+            flush()
     }
 
     function undoText() { if (editing) { editor.undo(); flush() } }

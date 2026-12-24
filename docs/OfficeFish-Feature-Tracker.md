@@ -2,7 +2,17 @@
 
 **Baseline:** OfficeFish 0.2.3 and main at commit 59b41ee, reviewed on 22 December 2026. **Target:** a native Sailfish OS office suite with offline viewing, editing, creation and export. The tables retain that baseline. The reviews record implementation, acceptance checks and additions to the tracker.
 
-[0.2.17 review](#0217-review) · [0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+[0.2.19 review](#0219-review) · [0.2.17 review](#0217-review) · [0.2.16 review](#0216-review) · [0.2.15 review](#0215-review) · [0.2.13 review](#0213-review) · [0.2.12 review](#0212-review) · [0.2.11 review](#0211-review) · [0.2.10 review](#0210-review) · [0.2.9 review](#029-review) · [0.2.8 review](#028-review) · [0.2.7 review](#027-review) · [0.2.6 review](#026-review) · [Functional features](#functional-features) · [UI and UX improvements](#ui-and-ux-improvements) · [Verification and release](#verification-and-release) · [File-format compatibility](#file-format-compatibility) · [Feasibility limits](#feasibility-limits) · [References](#references)
+
+## 0.2.19 review
+
+| Workflow | Status | Acceptance |
+| --- | --- | --- |
+| PDF text, geometry and object deletion | Verify | Type in a new text box. Adjust a line and signature. Delete a selected ink stroke. Save and reopen on the Jolla. |
+| Text and object selection | Verify | Move a floating shape across an ODT page break, adjust a PPTX text box, and test copy, cut, paste and delete in each editor. |
+| Page and slide order | Verify | Drag a PDF page and a PPTX slide through a long thumbnail list, then save and reopen. |
+| Tools search, back swipe, chart access and batch recovery | Verify | Check both orientations and the stock Sailfish keyboard. Follow the workflows in [Device testing](Device-testing.md). |
+| Clipboard exchange between files | Partial | Plain text uses the system clipboard. Formatted content and objects retain their format within the same editing session. |
 
 ## 0.2.17 review
 

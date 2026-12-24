@@ -6,6 +6,7 @@ Item {
     property Item paper
     property var drawing
     property bool lockAspect: false
+    property bool crossPages: false
     signal dragFinished(var start, var finish, bool keepRatio, string handle)
     clip: true
 
@@ -18,6 +19,8 @@ Item {
             translated.push(paper.overlayPoint({page:drawing.page, x:points[index], y:points[index + 1]}))
         return translated
     }
+    readonly property point topEdge: outline.length ? Qt.point((outline[0].x + outline[1].x) / 2,
+        (outline[0].y + outline[1].y) / 2) : Qt.point(-1, -1)
     readonly property point corner: outline.length ? outline[2] : Qt.point(-1, -1)
     readonly property point centre: outline.length
         ? Qt.point((outline[0].x + corner.x) / 2, (outline[0].y + corner.y) / 2) : Qt.point(-1, -1)
@@ -71,6 +74,16 @@ Item {
     }
     onOutlineChanged: border.requestPaint()
 
+    Timer {
+        interval: 25
+        repeat: true
+        running: layer.crossPages && pointer.pressed && pointer.mode === "move" && !!pointer.start
+        onTriggered: {
+            layer.paper.scrollDrawingDrag(pointer.last.y)
+            pointer.updatePreview()
+        }
+    }
+
     MouseArea {
         id: pointer
         anchors.fill: parent
@@ -80,6 +93,8 @@ Item {
         property var start: null
         property point grabbed: Qt.point(0, 0)
         property point anchor: Qt.point(0, 0)
+        property point last: Qt.point(0, 0)
+        property real initialOffset: 0
         property real dx: 0
         property real dy: 0
 
@@ -88,6 +103,11 @@ Item {
             start = null
             dx = 0
             dy = 0
+            border.requestPaint()
+        }
+        function updatePreview() {
+            dx = last.x - grabbed.x
+            dy = last.y - grabbed.y + (layer.crossPages && mode === "move" ? layer.paper.verticalOffset - initialOffset : 0)
             border.requestPaint()
         }
         onPressed: {
@@ -100,13 +120,15 @@ Item {
             } else if (layer.drawing.canMove
                        && (layer.insideFrame(mouse.x, mouse.y) || layer.gripAt(mouse.x, mouse.y, layer.centre))) {
                 mode = "move"
-                anchor = layer.centre
+                // Word shapes can treat a centre press as text editing.
+                anchor = layer.crossPages ? layer.topEdge : layer.centre
             } else {
                 mouse.accepted = false
                 return
             }
             start = layer.paper.pointOnOverlayPage(layer.drawing.page, anchor.x, anchor.y)
-            grabbed = Qt.point(mouse.x, mouse.y)
+            grabbed = last = Qt.point(mouse.x, mouse.y)
+            initialOffset = layer.crossPages ? layer.paper.verticalOffset : 0
             if (!start) {
                 clear()
                 mouse.accepted = false
@@ -115,16 +137,20 @@ Item {
         onPositionChanged: {
             if (!start)
                 return
-            dx = mouse.x - grabbed.x
-            dy = mouse.y - grabbed.y
-            border.requestPaint()
+            last = Qt.point(mouse.x, mouse.y)
+            updatePreview()
         }
         onReleased: {
             var xDelta = mouse.x - grabbed.x, yDelta = mouse.y - grabbed.y
             var origin = start, action = mode
-            var end = origin && layer.paper.pointOnOverlayPage(origin.page, anchor.x + xDelta, anchor.y + yDelta)
+            var finger = origin && layer.crossPages && action === "move" ? layer.paper.pointFromOverlay(mouse.x, mouse.y) : null
+            var destination = finger ? finger.page : origin ? origin.page : -1
+            var end = origin && layer.paper.pointOnOverlayPage(destination, anchor.x + xDelta, anchor.y + yDelta)
+            var distance = Math.abs(xDelta) + Math.abs(yDelta)
+            if (layer.crossPages && action === "move")
+                distance += Math.abs(layer.paper.verticalOffset - initialOffset)
             clear()
-            if (end && Math.abs(xDelta) + Math.abs(yDelta) > Theme.paddingSmall / 2)
+            if (end && distance > Theme.paddingSmall / 2)
                 layer.dragFinished(origin, end, action === "resize" && layer.lockAspect, action)
         }
         onCanceled: clear()

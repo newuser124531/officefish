@@ -86,6 +86,17 @@ cat > pdf-note-reopen.js <<'JS'
     return "OfficeFish note deletion reopened";
 })();
 JS
+cat > pdf-text-box.js <<'JS'
+(function () {
+    eoEngine.addFreeText(0, 95, 90);
+    if (!JSON.parse(eoEngine.getState()).pdf.typing)
+        throw new Error("The new PDF text box did not take the text cursor.");
+    eoEngine.enterText("OfficeFish text box");
+    if (!JSON.parse(eoEngine.getState()).modified)
+        throw new Error("The PDF editor did not record the text box.");
+    return "OfficeFish PDF text box active";
+})();
+JS
 cp "$test_sources"/pdf-content*.js "$work/"
 
 check() {
@@ -217,6 +228,8 @@ grep -Fq 'OfficeFish cells merged' merge-controls.log
 unzip -p merged.xlsx xl/worksheets/sheet1.xml > merged-sheet.xml
 grep -Fq 'ref="A1:B1"' merged-sheet.xml
 check source.docx word.js source.pdf
+check source.pdf pdf-text-box.js text-box.pdf | tee pdf-text-box.log
+grep -Fq 'OfficeFish PDF text box active' pdf-text-box.log
 check source.pdf "$test_sources/pdf-page-layout.js" organised.pdf | tee organised.log
 grep -Fq 'PDF page layout edited' organised.log
 check organised.pdf "$test_sources/pdf-page-layout-reopen.js" organised-copy.pdf | tee organised-reopen.log
