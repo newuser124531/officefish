@@ -23,7 +23,7 @@ paragraph controls. The row above it has bold, italic, underline, font
 size, undo, redo, and an arrow for object selection.
 
 In text documents, **Tools** groups Insert, Layout, References, Review,
-and View. Additional groups appear for selected tables, pictures,
+and View. Use the back arrow to return from a group. Additional groups appear for selected tables, pictures,
 and headers or footers. **Insert** includes tables, drawings, and
 **Draw a signature**. In **Shapes and charts**, draw a line or connector
 by tapping its two endpoints. Insert a signature or sketch at the cursor, then
@@ -73,16 +73,18 @@ and tap **Edit** to open the editor at the current page.
   type. **Format text box** opens the font and colour controls.
 - Choose **Draw a signature**, draw it, and tap the page to place it.
   Use the arrow in the editing toolbar to select objects or form fields.
-  Drag the centre handle to move the selection and a corner handle to
-  resize it. Find rotation commands under **Tools**.
+  Drag inside the outline to move the object or drag the corner to resize.
+  Find rotation commands under **Tools**.
 - **Draw a line** takes two taps on the same page. Use **Draw freehand**
   or **Erase ink** for PDF ink. Select text and open **Comments → Mark up
   selected text** to highlight, underline, or strike it out.
 - **Forms** shows fields and jumps to an empty requirement. Empty required
   fields are outlined. You can save an incomplete form and see the count
   in the save notice.
-- **Pages** inserts blanks, rotates, moves or deletes pages. **Objects**
-  inserts a local picture, camera image or shape. Use **Edit PDF page**
+- **Tools → Organise pages** shows every page. Drag a row by its handle
+  to reorder it. Tap a row to select it and open the pull-down menu for
+  page actions. **Shapes and pictures** inserts a local picture, camera
+  image or shape. Use **Edit PDF page**
   in **Document options** to convert an eligible page's existing content
   into editable objects.
 - Open **Comments** to list or place a comment or browse annotations.

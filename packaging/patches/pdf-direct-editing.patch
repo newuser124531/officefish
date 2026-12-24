@@ -1,0 +1,187 @@
+--- a/src/pdf.js
++++ b/src/pdf.js
+@@ -741,6 +741,7 @@
+ 
+ 	var cursorVisible = false;
+ 	var layoutField = null;
++	var layoutObject = null;
+ 	var cursorPosition = null;
+ 	function updateCursor() {
+ 		if (!cursorVisible || !cursorPosition) {
+@@ -836,9 +837,15 @@
+ 
+ 	function selectedDrawings() {
+ 		var controller = doc.GetController();
+-		if (!controller || controller.getTargetDocContent())
++		if (!controller)
+ 			return [];
+-		return controller.getSelectedArray().map(function (drawing) {
++		// The PDF controller can report an empty text target or a child of a
++		// free-text group. Keep the object chosen by the app's selector.
++		var explicitlySelected = layoutObject && (!layoutObject.IsUseInDocument || layoutObject.IsUseInDocument());
++		if (!explicitlySelected && controller.getTargetDocContent())
++			return [];
++		var selected = explicitlySelected ? [layoutObject] : controller.getSelectedArray();
++		return selected.map(function (drawing) {
+ 			// Laid out when drawn in a browser; their frames are needed now
+ 			if (drawing.IsNeedRecalc && drawing.IsNeedRecalc())
+ 				drawing.Recalculate();
+@@ -850,7 +857,9 @@
+ 	// editors; other annotations (notes, markups) by their rectangle, without handles
+ 	function drawingFrames() {
+ 		var selected = selectedDrawings();
+-		var shapes = selected.filter(function (item) { return item.drawing.transform; });
++		var shapes = selected.filter(function (item) {
++			return item.drawing.transform && (!item.drawing.IsFreeText || !item.drawing.IsFreeText());
++		});
+ 		// Drawing frames are in unrotated millimetres, while the UI follows the page rotation.
+ 		var frames = drawingStates(shapes, doc.GetController());
+ 		frames.forEach(function (frame, index) {
+@@ -869,15 +878,14 @@
+ 				frames.push(fieldFrame);
+ 		}
+ 		selected.forEach(function (item) {
+-			if (item.drawing.transform || !item.drawing.GetRect || !item.drawing.IsFreeText || !item.drawing.IsFreeText())
++			var annotation = item.drawing;
++			if (!annotation.IsFreeText || !annotation.IsFreeText())
+ 				return;
+-			var rect = item.drawing.GetRect();
+-			var points = [];
+-			[[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]].forEach(function (corner) {
+-				points = points.concat(fromPage(item.page, corner[0], corner[1]));
+-			});
+-			var editable = !item.drawing.IsLocked || !item.drawing.IsLocked();
+-			frames.push({ "page": item.page, "points": points, "canMove": editable, "canResize": editable });
++			var frame = displayedRectangle(annotation);
++			if (frame) {
++				frame.canMove = frame.canResize = !annotation.IsLocked || !annotation.IsLocked();
++				frames.push(frame);
++			}
+ 		});
+ 		return frames;
+ 	}
+@@ -932,8 +940,11 @@
+ 			textController.Recalculate();
+ 		viewer._checkTargetUpdate();
+ 		// The cursor in a text box: the viewer places it when it draws its overlay (see stopPainting)
+-		var editedBox = textDrawing() && doc.GetController().getTargetDocContent() ? textDrawing() : null;
+-		if (editedBox)
++		var textObject = textDrawing();
++		var editedBox = textObject && doc.GetController().getTargetDocContent() ? textObject : null;
++		if (editedBox && editedBox.IsFreeText && editedBox.IsFreeText())
++			editedBox = editedBox.IsInTextBox() ? editedBox.GetTextBoxShape() : null;
++		if (editedBox && editedBox.updateSelectionState)
+ 			editedBox.updateSelectionState();
+ 		collectDirtyPages();
+ 		state["selection"] = textSelection().concat(textBoxSelection(), search ? searchMatch : []);
+@@ -1063,6 +1074,7 @@
+ 	engine["clearPdfObject"] = function () {
+ 		finishComposing();
+ 		layoutField = null;
++		layoutObject = null;
+ 		doc.SetMouseDownObject(null);
+ 		viewer.file.removeSelection();
+ 	};
+@@ -1077,6 +1089,7 @@
+ 		try {
+ 			var target = viewer.getPageDrawingByMouse() || viewer.getPageAnnotByMouse();
+ 			if (target) {
++				layoutObject = target;
+ 				doc.SetMouseDownObject(target, false);
+ 				if (target.select)
+ 					target.select(doc.GetController(), page);
+@@ -1262,6 +1275,7 @@
+ 		}
+ 		if (type === 0) {
+ 			layoutField = null;
++			layoutObject = null;
+ 			// The page touched is the current one (sdkjs checks its locks, adds text boxes there)
+ 			viewer.currentPage = page;
+ 			viewer.isMouseDown = true;
+@@ -1457,35 +1471,40 @@
+ 	engine["stopInk"] = function () { api.asc_StopInkDrawer(); };
+ 	// Touches erase ink annotations until stopInk
+ 	engine["startInkEraser"] = function () { api.asc_StartInkEraser(); };
+-	// A text box (free text annotation) centered on a point of a page (mm), taking the typing.
+-	// sdkjs centers it on the part of the page shown (getViewingRect), here that point; it may
+-	// add it later, once its font is loaded
++	// A free-text annotation is created as part of this command, before
++	// the native caller reads the new cursor and opens the input panel.
+ 	engine["addFreeText"] = function (page, x, y) {
+-		finishComposing();
++		if (!api.canEdit() || !doc.GetPageInfo(page))
++			throw new Error("Text boxes are unavailable on this page.");
++		engine["clearPdfObject"]();
+ 		var size = pageSize(page);
+-		var point = { x: x / size[0], y: y / size[1] };
+-		point.r = point.x;
+-		point.b = point.y;
++		var halfWidth = Math.min(100 * PT_TO_MM, size[0] / 2);
++		var halfHeight = Math.min(42.5 * PT_TO_MM, size[1] / 2);
++		x = Math.min(size[0] - halfWidth, Math.max(halfWidth, x)) / size[0];
++		y = Math.min(size[1] - halfHeight, Math.max(halfHeight, y)) / size[1];
+ 		viewer.currentPage = page;
+-		doc.AddFreeTextAnnot = function (type) {
+-			delete doc.AddFreeTextAnnot;
+-			var getViewingRect = viewer.getViewingRect;
+-			viewer.getViewingRect = function () { return point; };
+-			try {
+-				doc.AddFreeTextAnnot(type, page);
+-				// Laid out as when it is drawn: typing fits it to its text from its size then
+-				var annot = doc.mouseDownAnnot;
+-				if (annot)
+-					annot.Recalculate();
+-				// The cursor in it, as after a tap into it
+-				drawingDocument.TargetStart(true);
+-				doc.SetNeedUpdateTarget(true);
+-			} finally {
+-				viewer.getViewingRect = getViewingRect;
+-				state["dirtyPages"][page] = true;
+-			}
+-		};
+-		api.AddFreeTextAnnot(AscPDF.FREE_TEXT_INTENT_TYPE.freeText);
++		var getViewingRect = viewer.getViewingRect;
++		var annotation;
++		try {
++			viewer.getViewingRect = function () { return {x:x, y:y, r:x, b:y}; };
++			doc.DoAction(function () {
++				doc.AddFreeTextAnnot(AscPDF.FREE_TEXT_INTENT_TYPE.freeText, page);
++				annotation = doc.mouseDownAnnot;
++			}, AscDFH.historydescription_Pdf_AddAnnot, doc);
++		} finally {
++			viewer.getViewingRect = getViewingRect;
++		}
++		if (!annotation || !annotation.IsFreeText() || annotation.GetPage() !== page)
++			throw new Error("The PDF editor could not insert the text box.");
++		annotation.Recalculate();
++		drawingDocument.TargetStart(true);
++		var content = annotation.GetDocContent();
++		if (content) {
++			content.MoveCursorToStartPos();
++			content.RecalculateCurPos();
++		}
++		doc.SetNeedUpdateTarget(true);
++		state["dirtyPages"][page] = true;
+ 	};
+ 
+ 	// Comments: notes on the page and the comments of annotations,
+@@ -1667,15 +1686,14 @@
+ 	};
+ 
+ 	engine["moveOfficeFishPdfPage"] = function (page, target) {
+-		if (!api.asc_CanRemovePages([page]))
++		var original = doc.GetPageInfo(page);
++		if (!original || page === target || !doc.GetPageInfo(target) || !api.asc_CanRemovePages([page]))
+ 			throw new Error("The PDF editor could not move this page.");
+-		finishComposing();
+-		var moved = false;
++		engine["clearPdfObject"]();
+ 		doc.DoAction(function () {
+ 			doc.MovePages([page], target);
+-			moved = true;
+ 		}, AscDFH.historydescription_Pdf_MovePage, api, [page, target]);
+-		if (!moved)
++		if (doc.GetPageInfo(target) !== original)
+ 			throw new Error("The PDF editor could not move this page.");
+ 		layout();
+ 		allPagesChanged();

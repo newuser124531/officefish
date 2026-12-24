@@ -7,6 +7,8 @@ Item {
     property Component panel
     property real inset
     property real slide: 0
+    property bool canGoBack: false
+    signal goBack()
     signal dismiss()
     visible: panel !== null
     enabled: visible
@@ -56,8 +58,8 @@ Item {
             }
 
             Label {
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.horizontalPageMargin
+                anchors.left: backButton.visible ? backButton.right : parent.left
+                anchors.leftMargin: backButton.visible ? Theme.paddingSmall : Theme.horizontalPageMargin
                 anchors.right: closeDrawer.left
                 anchors.rightMargin: Theme.paddingSmall
                 anchors.verticalCenter: parent.verticalCenter
@@ -85,6 +87,18 @@ Item {
                     drawer.slide = 0
                 }
                 onCanceled: drawer.slide = 0
+            }
+            CompactButton {
+                id: backButton
+                objectName: "backEditorDrawer"
+                visible: drawer.canGoBack
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.paddingSmall
+                anchors.verticalCenter: parent.verticalCenter
+                text: "‹"
+                labelSize: Theme.fontSizeLarge
+                Accessible.name: "Back"
+                onClicked: drawer.goBack()
             }
             CompactButton {
                 id: closeDrawer

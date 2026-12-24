@@ -125,7 +125,18 @@ PinchArea {
 
     function overlayPoint(endpoint) {
         var point = viewportPoint(endpoint)
-        return point.x < 0 || point.y < 0 ? point : Qt.point(point.x + viewArea.x, point.y + viewArea.y)
+        return point.x === -1 && point.y === -1 ? point : Qt.point(point.x + viewArea.x, point.y + viewArea.y)
+    }
+
+    function pointOnOverlayPage(index, x, y) {
+        var paper = layout.pages[continuous && !sheet ? index : 0]
+        if (!paper || paper.index !== index || paper.scale <= 0)
+            return null
+        var localX = x - viewArea.x, localY = y - viewArea.y
+        var px = localX + (localX < frozenWidth ? 0 : viewArea.contentX) - paper.x
+        var py = localY + (localY < frozenHeight ? 0 : viewArea.contentY) - paper.y
+        return {page:index, x:Math.max(0, Math.min(paper.width - 0.1, px)) / paper.scale,
+                y:Math.max(0, Math.min(paper.height - 0.1, py)) / paper.scale}
     }
 
     function pointFromOverlay(x, y) {

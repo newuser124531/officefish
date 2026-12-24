@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/project-info.sh"
 repo=newuser124531/officefish
 owner=${repo%%/*}
 email=362872423+newuser124531@users.noreply.github.com
-base=1e0dd29fb15fc8214cf7f9b288f41630ba0466d5
+base=ae69504bb199827861f3208299f741d2e258d047
 tag="v$version"
 package="$project/out/$rpm"
 source_package="$project/out/$source_archive"
@@ -79,10 +79,9 @@ fi
 (cd "$project/out" && shasum -a 256 "$rpm" "$source_archive") > "$work/SHA256SUMS"
 cat > "$work/notes.md" <<NOTES
 Native Sailfish OS ARM64 test release (RPM release $release).
-Simplifies the editor controls across documents, workbooks,
-presentations, and PDFs. Adds object selection and PDF field geometry
-controls, fixes free-text keyboard activation and two-point PDF lines,
-and inserts resizable drawn signatures into Word and OpenDocument files.
+Improves object dragging and PDF text-box insertion. The PDF page
+organiser shows thumbnails with drag handles. The Tools drawer has a
+Back button for document submenus.
 
 [Version history](https://github.com/$repo/blob/$tag/CHANGELOG.md) and the
 [feature tracker](https://github.com/$repo/blob/$tag/docs/OfficeFish-Feature-Tracker.md)

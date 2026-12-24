@@ -1248,12 +1248,13 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
         run(engine, "setCurrentPage", {page});
         error = run(engine, "editPage", {page});
         redraw = true;
-    } else if (command == "pdfPageAction" && session_->kind == "pdf" && args.size() == 2) {
+    } else if (command == "pdfPageAction" && session_->kind == "pdf" && args.size() >= 2) {
         const int index = args.at(1).toInt();
         const QString action = args.first().toString();
         const int count = engine.GetPageCount();
-        static const QSet<QString> pageActions = {"insert", "delete", "left", "right", "earlier", "later"};
-        if (!pageActions.contains(action) || index < 0 || index >= count || (action == "delete" && count <= 1)) {
+        static const QSet<QString> pageActions = {"insert", "delete", "left", "right", "earlier", "later", "move"};
+        if (!pageActions.contains(action) || args.size() != (action == "move" ? 3 : 2)
+                || index < 0 || index >= count || (action == "delete" && count <= 1)) {
             fail(QStringLiteral("Choose a valid page and keep at least one page in the PDF."));
             return;
         }
@@ -1270,10 +1271,10 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                 error = QStringLiteral("The editor could not delete this page.");
         } else if (action == "left" || action == "right") {
             error = run(engine, "rotatePage", {index, action == "left" ? 270 : 90});
-        } else if (action == "earlier" || action == "later") {
-            const int target = index + (action == "earlier" ? -1 : 1);
-            if (target < 0 || target >= count) {
-                fail(QStringLiteral("There is no page in that direction."));
+        } else if (action == "earlier" || action == "later" || action == "move") {
+            const int target = action == "move" ? args.at(2).toInt() : index + (action == "earlier" ? -1 : 1);
+            if (target < 0 || target >= count || target == index) {
+                fail(QStringLiteral("Choose a different position in the PDF."));
                 return;
             }
             error = run(engine, "moveOfficeFishPdfPage", {index, target});
@@ -1281,8 +1282,12 @@ void DocumentWorker::edit(const QString &command, const QVariantList &args)
                 session_->page = target;
         }
         session_->pageSizes.clear();
-        if (error.isEmpty())
-            error = run(engine, "setCurrentPage", {qBound(0, session_->page, qMax(0, engine.GetPageCount() - 1))});
+        if (error.isEmpty()) {
+            session_->page = qBound(0, session_->page, qMax(0, engine.GetPageCount() - 1));
+            session_->tools.insert("previewRevision", QUuid::createUuid().toString());
+            session_->tools.remove("pdfAnnotations");
+            error = run(engine, "setCurrentPage", {session_->page});
+        }
         redraw = true;
     } else if (command == "pdfShape" && session_->kind == "pdf" && args.size() == 2) {
         static const QSet<QString> shapes = {"rect", "ellipse", "line", "rightArrow", "triangle"};

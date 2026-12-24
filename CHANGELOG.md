@@ -1,5 +1,14 @@
 # OfficeFish version history
 
+## 0.2.18
+
+- Drag selected objects by their body, and resize them from the corner
+  handle. The drag starts in the app's selector and stays on the source page.
+- Insert and focus a PDF text box in one edit operation.
+- Organise PDF pages in a thumbnail list with drag handles. Page actions
+  and thumbnails follow the reordered pages.
+- Return to the Tools menu from a document Tools submenu.
+
 ## 0.2.17
 
 - Use Tools and Format in documents, workbooks, and presentations, and use

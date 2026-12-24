@@ -493,6 +493,11 @@ ApplicationWindow {
                     office.edit("clearPdfObject", [])
             }
 
+            function backToWordTools() {
+                toolCategory = ""
+                openPanel(qsTranslate("OfficeFish", "Tools"), wordToolsMenu)
+            }
+
             function openEditingTools() {
                 if (pdf) {
                     pdfAction("tools")
@@ -555,7 +560,10 @@ ApplicationWindow {
                     return
                 }
                 if (activePanel) {
-                    hidePanel()
+                    if (activePanel === toolsPage && !!toolCategory)
+                        backToWordTools()
+                    else
+                        hidePanel()
                     return
                 }
                 if (office.busy)
@@ -3193,7 +3201,8 @@ ApplicationWindow {
                     office.edit("formatDetails", [])
                     openPanel("PDF text format", pdfTextFormatPanel)
                 } else if (name === "pages") {
-                    openPanel("PDF pages", pdfPages)
+                    hidePanel()
+                    pageStack.push(organisePdfPages, {currentSlide:pageIndex})
                 } else if (name === "objects") {
                     openPanel("PDF objects", pdfObjects)
                 } else {
@@ -3201,32 +3210,16 @@ ApplicationWindow {
                 }
             }
 
-            function pdfPageAction(action) {
-                var index = pageIndex
-                hidePanel()
-                office.edit("pdfPageAction", [action, index])
-            }
-
             Component {
-                id: confirmPdfPageDeletion
-                Dialog {
-                    canAccept: page.editing && !office.busy && page.pageCount > 1
-                    DialogHeader { title: "Delete this PDF page?"; acceptText: "Delete page" }
-                    onAccepted: page.pdfPageAction("delete")
-                }
-            }
-
-            Component {
-                id: pdfPages
-                Column {
-                    ToolRow { title: "Go to page"; onClicked: { page.hidePanel(); pageStack.push(pageJump) } }
-                    ToolRow { title: "Add blank page after this page"; onClicked: page.pdfPageAction("insert") }
-                    ToolRow { title: "Rotate left"; onClicked: page.pdfPageAction("left") }
-                    ToolRow { title: "Rotate right"; onClicked: page.pdfPageAction("right") }
-                    ToolRow { title: "Move page earlier"; enabled: page.pageIndex > 0; onClicked: page.pdfPageAction("earlier") }
-                    ToolRow { title: "Move page later"; enabled: page.pageIndex + 1 < page.pageCount; onClicked: page.pdfPageAction("later") }
-                    ToolRow { title: "Delete page"; enabled: page.pageCount > 1; onClicked: pageStack.push(confirmPdfPageDeletion) }
-                    ToolRow { title: "Edit existing text"; onClicked: { page.hidePanel(); pageStack.push(pdfPageDialog) } }
+                id: organisePdfPages
+                SlideListPage {
+                    pdf: true
+                    organising: true
+                    onSelected: page.movePage(slideIndex)
+                    onEditExisting: {
+                        page.movePage(slideIndex)
+                        pageStack.push(pdfPageDialog)
+                    }
                 }
             }
 
@@ -3493,6 +3486,8 @@ ApplicationWindow {
                 inset: page.topInset
                 title: page.panelTitle
                 panel: page.activePanel
+                canGoBack: page.activePanel === toolsPage && !!page.toolCategory
+                onGoBack: page.backToWordTools()
                 onDismiss: page.hidePanel(true)
             }
         }
