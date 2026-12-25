@@ -13,14 +13,15 @@ Check your Sailfish OS version in **Settings → About product**.
 3. Open Harpoon, pull down its app list and choose **Add app**. Paste
    `https://github.com/newuser124531/officefish`.
 4. Open the OfficeFish entry and tap **Install**. Return to the same entry
-   for updates. Enable prereleases in the OfficeFish entry's settings to
-   try a test build.
+   for stable updates. Enable prereleases in the OfficeFish entry's settings
+   when you want to try a test build.
 
 ## Direct from GitHub
 
-1. Open [OfficeFish Releases](https://github.com/newuser124531/officefish/releases)
-   on your phone. Open the release you want and download the
-   `harbour-officefish-…aarch64.rpm` asset.
+1. Open [the latest stable release](https://github.com/newuser124531/officefish/releases/latest)
+   on your phone and download the `harbour-officefish-…aarch64.rpm` asset.
+   The [release history](https://github.com/newuser124531/officefish/releases)
+   contains older versions and prereleases.
 2. If the release includes `SHA256SUMS`, compare the RPM's SHA-256 digest
    with its entry in that file. Use `sha256sum` on Sailfish OS or Linux, or
    `shasum -a 256` on macOS.

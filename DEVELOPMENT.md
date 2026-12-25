@@ -47,6 +47,27 @@ archive and `SHA256SUMS` to a GitHub prerelease, then verifies the release
 downloads. To retry an interrupted upload of an already verified local build,
 run the same command with `--reuse-build`.
 
+## Promote a stable release
+
+Complete the [device checklist](docs/Device-testing.md) for the release
+candidate. Confirm that the existing GitHub prerelease includes the ARM64
+RPM, its matching source archive and `SHA256SUMS`. In the GitHub release
+editor, update the notes for stable users, select **Latest** and save.
+
+To promote from the CLI, set `tag` to the tested version and run the same
+update against the existing release. The example promotes `v0.2.20`.
+
+```sh
+tag=v0.2.20
+gh release edit "$tag" --repo newuser124531/officefish \
+    --verify-tag --prerelease=false --latest
+```
+
+Reuse the existing version tag and its verified assets. Check that
+[Latest release](https://github.com/newuser124531/officefish/releases/latest)
+shows the promoted tag. That release is available through Harpoon's stable
+channel.
+
 ## Maintenance
 
 - For a dependency update, review the pins, hashes and licence notices in

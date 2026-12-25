@@ -23,10 +23,11 @@ See [Compatibility](docs/Compatibility.md) for the supported formats and save op
 [Harpoon Releases](https://github.com/JuhaniLehtimaeki/Harpoon/releases/latest).
 Open Harpoon, pull down the app list, select **Add app** and paste
 `https://github.com/newuser124531/officefish`. Open the OfficeFish entry and
-install it. Enable prereleases for OfficeFish in Harpoon to receive test builds.
+install or update to the stable release. Enable prereleases in the OfficeFish
+entry when you want to test a development build.
 
 **GitHub.** Download the ARM64 RPM from
-[OfficeFish Releases](https://github.com/newuser124531/officefish/releases)
+[the latest stable OfficeFish release](https://github.com/newuser124531/officefish/releases/latest)
 on your Sailfish device and open the download in **Settings → Transfers**.
 OfficeFish targets Sailfish OS 5.2 on ARM64.
 See [Installation and updates](docs/Installation.md) for the full steps.
